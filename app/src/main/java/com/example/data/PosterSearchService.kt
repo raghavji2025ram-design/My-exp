@@ -66,10 +66,13 @@ class PosterSearchService {
         ): Boolean = size > MAX_VARIANTS_CACHE_ENTRIES
     }
 
+    private val trendingCache = LinkedHashMap<MediaCategory, CachedEntry<List<PosterSearchResult>>>(4)
+
     internal fun clearCaches() {
         synchronized(cacheLock) {
             searchCache.clear()
             variantsCache.clear()
+            trendingCache.clear()
         }
     }
 
@@ -124,6 +127,36 @@ class PosterSearchService {
             if (items.isNotEmpty()) {
                 synchronized(cacheLock) {
                     searchCache[cacheKey] = CachedEntry(items, System.currentTimeMillis())
+                }
+            }
+            Result.success(items)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchTrendingPosters(
+        category: MediaCategory
+    ): Result<List<PosterSearchResult>> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        synchronized(cacheLock) {
+            val cached = trendingCache[category]
+            if (cached != null && now - cached.storedAtMs < TRENDING_CACHE_TTL_MS) {
+                return@withContext Result.success(cached.value)
+            }
+        }
+
+        try {
+            val rawItems = when (category) {
+                MediaCategory.ANIME -> fetchTrendingAnime()
+                MediaCategory.SERIES -> fetchTrendingSeries()
+                MediaCategory.MOVIE -> fetchTrendingMovies()
+                MediaCategory.ANIMATED -> fetchTrendingAnimated()
+            }
+            val items = rawItems.distinctBy { it.id }
+            if (items.isNotEmpty()) {
+                synchronized(cacheLock) {
+                    trendingCache[category] = CachedEntry(items, System.currentTimeMillis())
                 }
             }
             Result.success(items)
@@ -696,6 +729,49 @@ class PosterSearchService {
         }
 
         val responseText = httpPostJson("https://graphql.anilist.co", payload.toString())
+        return parseAniListAnimeResults(responseText)
+    }
+
+    private suspend fun fetchTrendingAnime(): List<PosterSearchResult> = coroutineScope {
+        val aniListItems = withBoundedIo(3_200L, emptyList()) { queryAniListTrending() }
+        if (aniListItems.isNotEmpty()) return@coroutineScope aniListItems
+        queryJikanTopAnime()
+    }
+
+    private fun queryAniListTrending(): List<PosterSearchResult> {
+        val graphqlQuery = """
+            query {
+              Page(page: 1, perPage: 20) {
+                media(
+                  type: ANIME,
+                  format_in: [TV, TV_SHORT, MOVIE, SPECIAL, OVA, ONA],
+                  isAdult: false,
+                  sort: [TRENDING_DESC, POPULARITY_DESC]
+                ) {
+                  id
+                  format
+                  title {
+                    english
+                    romaji
+                  }
+                  seasonYear
+                  coverImage {
+                    extraLarge
+                    large
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val payload = JSONObject().apply {
+            put("query", graphqlQuery)
+        }
+        val responseText = httpPostJson("https://graphql.anilist.co", payload.toString())
+        return parseAniListAnimeResults(responseText)
+    }
+
+    internal fun parseAniListAnimeResults(responseText: String): List<PosterSearchResult> {
         val root = JSONObject(responseText)
         val mediaArray = root.optJSONObject("data")
             ?.optJSONObject("Page")
@@ -738,6 +814,15 @@ class PosterSearchService {
     private fun queryJikanAnime(query: String): List<PosterSearchResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val responseText = httpGet("https://api.jikan.moe/v4/anime?q=$encoded&limit=18&sfw=true")
+        return parseJikanAnimeResults(responseText)
+    }
+
+    private fun queryJikanTopAnime(): List<PosterSearchResult> {
+        val responseText = httpGet("https://api.jikan.moe/v4/top/anime?filter=airing&limit=20&sfw=true")
+        return parseJikanAnimeResults(responseText)
+    }
+
+    internal fun parseJikanAnimeResults(responseText: String): List<PosterSearchResult> {
         val root = JSONObject(responseText)
         val data = root.optJSONArray("data") ?: return emptyList()
 
@@ -858,6 +943,151 @@ class PosterSearchService {
             if (results.size >= 16) break
         }
         results
+    }
+
+    private suspend fun fetchTrendingSeries(): List<PosterSearchResult> = coroutineScope {
+        val aniListDeferred = async {
+            withBoundedIo(2_400L, emptyList()) {
+                fetchAniListTrendingTitleEntries(
+                    formats = listOf("TV", "TV_SHORT", "OVA", "ONA", "SPECIAL")
+                )
+            }
+        }
+        val usScheduleDeferred = async {
+            runCatching { httpGet("https://api.tvmaze.com/schedule?country=US") }
+        }
+        val webScheduleDeferred = async {
+            runCatching { httpGet("https://api.tvmaze.com/schedule/web") }
+        }
+
+        val usAttempt = usScheduleDeferred.await()
+        val webAttempt = webScheduleDeferred.await()
+        if (usAttempt.isFailure && webAttempt.isFailure) {
+            throw (usAttempt.exceptionOrNull()
+                ?: webAttempt.exceptionOrNull()
+                ?: IllegalStateException("Trending series fetch failed"))
+        }
+
+        val aniListAnimeSeries = aniListDeferred.await()
+        val combined = ArrayList<PosterSearchResult>(24)
+        webAttempt.getOrNull()?.let { json ->
+            combined.addAll(
+                parseTvMazeTrendingShows(
+                    responseText = json,
+                    aniListAnimeSeries = aniListAnimeSeries,
+                    limit = 16
+                )
+            )
+        }
+        usAttempt.getOrNull()?.let { json ->
+            combined.addAll(
+                parseTvMazeTrendingShows(
+                    responseText = json,
+                    aniListAnimeSeries = aniListAnimeSeries,
+                    limit = 16
+                )
+            )
+        }
+
+        val deduped = combined.distinctBy { normalizeTitle(it.title) }.take(20).toMutableList()
+        if (deduped.size < 10) {
+            val catalogJson = withBoundedIo(2_800L, "") {
+                httpGet("https://api.tvmaze.com/shows?page=0")
+            }
+            if (catalogJson.isNotBlank()) {
+                val extra = parseTvMazeTrendingShows(
+                    responseText = catalogJson,
+                    aniListAnimeSeries = aniListAnimeSeries,
+                    limit = 20
+                )
+                val seenTitles = deduped.mapTo(HashSet()) { normalizeTitle(it.title) }
+                for (item in extra) {
+                    if (seenTitles.add(normalizeTitle(item.title))) {
+                        deduped.add(item)
+                        if (deduped.size >= 20) break
+                    }
+                }
+            }
+        }
+        deduped
+    }
+
+    internal fun parseTvMazeTrendingShows(
+        responseText: String,
+        aniListAnimeSeries: List<AniListTitleEntry>,
+        limit: Int = 20
+    ): List<PosterSearchResult> {
+        val array = JSONArray(responseText)
+        data class RankedShow(
+            val score: Double,
+            val result: PosterSearchResult
+        )
+        val ranked = ArrayList<RankedShow>(array.length())
+        val seenShowIds = HashSet<Int>()
+
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val show = item.optJSONObject("show")
+                ?: item.optJSONObject("_embedded")?.optJSONObject("show")
+                ?: item
+            val showId = show.optInt("id", 0)
+            if (showId <= 0 || !seenShowIds.add(showId)) continue
+
+            val imageObj = show.optJSONObject("image") ?: continue
+            val rawUrl = imageObj.optString("original").ifBlank { imageObj.optString("medium") }
+            val posterUrl = rawUrl.replace("http://", "https://")
+            if (!posterUrl.startsWith("https://")) continue
+
+            val title = show.optString("name").takeIf { it.isNotBlank() } ?: continue
+            val type = show.optString("type")
+            val language = show.optString("language")
+            val genresArray = show.optJSONArray("genres")
+            val genres = buildList {
+                if (genresArray != null) {
+                    for (g in 0 until genresArray.length()) {
+                        val genre = genresArray.optString(g)
+                        if (genre.isNotBlank()) add(genre)
+                    }
+                }
+            }
+            val yearStr = show.optString("premiered").takeIf { it.length >= 4 }?.substring(0, 4)
+            val yearInt = yearStr?.toIntOrNull()
+
+            if (!isAllowedSeriesShow(
+                    type = type,
+                    language = language,
+                    genres = genres,
+                    title = title,
+                    premieredYear = yearInt,
+                    aniListAnimeSeries = aniListAnimeSeries
+                )
+            ) {
+                continue
+            }
+
+            val weight = show.optInt("weight", 0)
+            val rating = show.optJSONObject("rating")?.optDouble("average", 0.0) ?: 0.0
+            val score = weight + (rating * 8.0)
+            val subtitle = if (yearStr != null) "Series • $yearStr" else "Series"
+
+            ranked.add(
+                RankedShow(
+                    score = score,
+                    result = PosterSearchResult(
+                        id = "tvmaze_$showId",
+                        title = title,
+                        subtitle = subtitle,
+                        posterUrl = posterUrl,
+                        category = MediaCategory.SERIES
+                    )
+                )
+            )
+        }
+
+        return ranked
+            .sortedByDescending { it.score }
+            .take(limit)
+            .map { it.result }
     }
 
     private suspend fun searchMovies(query: String): List<PosterSearchResult> = coroutineScope {
@@ -994,6 +1224,273 @@ class PosterSearchService {
             }
         }
         results
+    }
+
+    private suspend fun fetchTrendingMovies(): List<PosterSearchResult> = coroutineScope {
+        val aniListDeferred = async {
+            withBoundedIo(2_400L, emptyList()) {
+                fetchAniListTrendingTitleEntries(formats = listOf("MOVIE"))
+            }
+        }
+        val usRssDeferred = async {
+            runCatching {
+                parseItunesRssTopMovies(httpGet("https://itunes.apple.com/us/rss/topmovies/limit=40/json"))
+            }
+        }
+        val inRssDeferred = async {
+            runCatching {
+                parseItunesRssTopMovies(httpGet("https://itunes.apple.com/in/rss/topmovies/limit=30/json"))
+            }
+        }
+
+        val usAttempt = usRssDeferred.await()
+        val inAttempt = inRssDeferred.await()
+        if (usAttempt.isFailure && inAttempt.isFailure) {
+            throw (usAttempt.exceptionOrNull()
+                ?: inAttempt.exceptionOrNull()
+                ?: IllegalStateException("Trending movies fetch failed"))
+        }
+
+        val aniListMovies = aniListDeferred.await()
+        val seenKeys = HashSet<String>()
+        val results = ArrayList<PosterSearchResult>(20)
+        val combined = usAttempt.getOrNull().orEmpty() + inAttempt.getOrNull().orEmpty()
+
+        for (candidate in combined) {
+            if (!isAllowedMovieItem(
+                    kind = candidate.kind,
+                    primaryGenreName = candidate.primaryGenre,
+                    artistName = candidate.artistName,
+                    title = candidate.title,
+                    releaseYear = candidate.yearInt,
+                    description = candidate.description,
+                    aniListAnimeMovies = aniListMovies
+                )
+            ) {
+                continue
+            }
+
+            val key = "${normalizeTitle(candidate.title)}_${candidate.yearStr ?: ""}"
+            if (seenKeys.add(key)) {
+                val subtitle = if (candidate.yearStr != null) "Movie • ${candidate.yearStr}" else "Movie"
+                results.add(
+                    PosterSearchResult(
+                        id = "itunes_rss_${candidate.trackId}",
+                        title = candidate.title,
+                        subtitle = subtitle,
+                        posterUrl = candidate.posterUrl,
+                        category = MediaCategory.MOVIE
+                    )
+                )
+            }
+            if (results.size >= 20) break
+        }
+        results
+    }
+
+    private suspend fun fetchTrendingAnimated(): List<PosterSearchResult> = coroutineScope {
+        val aniListDeferred = async {
+            withBoundedIo(2_400L, emptyList()) {
+                fetchAniListTrendingTitleEntries(
+                    formats = listOf("TV", "TV_SHORT", "MOVIE", "OVA", "ONA", "SPECIAL")
+                )
+            }
+        }
+        val usRssDeferred = async {
+            runCatching {
+                parseItunesRssTopMovies(httpGet("https://itunes.apple.com/us/rss/topmovies/limit=50/json"))
+            }
+        }
+        val inRssDeferred = async {
+            runCatching {
+                parseItunesRssTopMovies(httpGet("https://itunes.apple.com/in/rss/topmovies/limit=35/json"))
+            }
+        }
+        val usTvDeferred = async {
+            runCatching { httpGet("https://api.tvmaze.com/schedule?country=US") }
+        }
+        val webTvDeferred = async {
+            runCatching { httpGet("https://api.tvmaze.com/schedule/web") }
+        }
+
+        val usAttempt = usRssDeferred.await()
+        val inAttempt = inRssDeferred.await()
+        val usTvAttempt = usTvDeferred.await()
+        val webTvAttempt = webTvDeferred.await()
+        if (usAttempt.isFailure && inAttempt.isFailure && usTvAttempt.isFailure && webTvAttempt.isFailure) {
+            throw (usAttempt.exceptionOrNull()
+                ?: usTvAttempt.exceptionOrNull()
+                ?: IllegalStateException("Trending animated fetch failed"))
+        }
+
+        val aniListEntries = aniListDeferred.await()
+        val seenKeys = HashSet<String>()
+        val results = ArrayList<PosterSearchResult>(20)
+
+        val topChartMovies = usAttempt.getOrNull().orEmpty() + inAttempt.getOrNull().orEmpty()
+        for (candidate in topChartMovies) {
+            if (!isAllowedAnimatedMovieItem(
+                    kind = candidate.kind,
+                    primaryGenreName = candidate.primaryGenre,
+                    artistName = candidate.artistName,
+                    title = candidate.title,
+                    releaseYear = candidate.yearInt,
+                    description = candidate.description,
+                    aniListAnimeEntries = aniListEntries
+                )
+            ) {
+                continue
+            }
+            val key = "${normalizeTitle(candidate.title)}_${candidate.yearStr ?: ""}"
+            if (seenKeys.add(key)) {
+                val subtitle = if (candidate.yearStr != null) {
+                    "Animated Movie • ${candidate.yearStr}"
+                } else {
+                    "Animated Movie"
+                }
+                results.add(
+                    PosterSearchResult(
+                        id = "itunes_anim_rss_${candidate.trackId}",
+                        title = candidate.title,
+                        subtitle = subtitle,
+                        posterUrl = candidate.posterUrl,
+                        category = MediaCategory.ANIMATED
+                    )
+                )
+            }
+            if (results.size >= 14) break
+        }
+
+        val tvSchedules = listOfNotNull(webTvAttempt.getOrNull(), usTvAttempt.getOrNull())
+        for (json in tvSchedules) {
+            val animShows = parseTvMazeTrendingAnimatedShows(
+                responseText = json,
+                aniListAnimeEntries = aniListEntries,
+                limit = 10
+            )
+            for (showItem in animShows) {
+                val key = "${normalizeTitle(showItem.title)}_${YEAR_REGEX.find(showItem.subtitle)?.value ?: ""}"
+                if (seenKeys.add(key)) {
+                    results.add(showItem)
+                }
+                if (results.size >= 18) break
+            }
+            if (results.size >= 18) break
+        }
+
+        if (results.size < 10) {
+            val extraMovies = withBoundedIo(2_600L, emptyList()) {
+                queryItunesRawMovies("animated", "US", limit = 20)
+            }
+            for (candidate in extraMovies) {
+                if (!isAllowedAnimatedMovieItem(
+                        kind = candidate.kind,
+                        primaryGenreName = candidate.primaryGenre,
+                        artistName = candidate.artistName,
+                        title = candidate.title,
+                        releaseYear = candidate.yearInt,
+                        description = candidate.description,
+                        aniListAnimeEntries = aniListEntries,
+                        fromAnimatedQuery = true
+                    )
+                ) {
+                    continue
+                }
+                val key = "${normalizeTitle(candidate.title)}_${candidate.yearStr ?: ""}"
+                if (seenKeys.add(key)) {
+                    val subtitle = if (candidate.yearStr != null) {
+                        "Animated Movie • ${candidate.yearStr}"
+                    } else {
+                        "Animated Movie"
+                    }
+                    results.add(
+                        PosterSearchResult(
+                            id = "itunes_anim_${candidate.trackId}",
+                            title = candidate.title,
+                            subtitle = subtitle,
+                            posterUrl = candidate.posterUrl,
+                            category = MediaCategory.ANIMATED
+                        )
+                    )
+                }
+                if (results.size >= 20) break
+            }
+        }
+        results
+    }
+
+    private fun parseTvMazeTrendingAnimatedShows(
+        responseText: String,
+        aniListAnimeEntries: List<AniListTitleEntry>,
+        limit: Int = 10
+    ): List<PosterSearchResult> {
+        val array = JSONArray(responseText)
+        data class RankedShow(val score: Double, val result: PosterSearchResult)
+        val ranked = ArrayList<RankedShow>(array.length())
+        val seenShowIds = HashSet<Int>()
+
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val show = item.optJSONObject("show")
+                ?: item.optJSONObject("_embedded")?.optJSONObject("show")
+                ?: item
+            val showId = show.optInt("id", 0)
+            if (showId <= 0 || !seenShowIds.add(showId)) continue
+
+            val imageObj = show.optJSONObject("image") ?: continue
+            val rawUrl = imageObj.optString("original").ifBlank { imageObj.optString("medium") }
+            val posterUrl = rawUrl.replace("http://", "https://")
+            if (!posterUrl.startsWith("https://")) continue
+
+            val title = show.optString("name").takeIf { it.isNotBlank() } ?: continue
+            val type = show.optString("type")
+            val language = show.optString("language")
+            val genresArray = show.optJSONArray("genres")
+            val genres = buildList {
+                if (genresArray != null) {
+                    for (g in 0 until genresArray.length()) {
+                        val genre = genresArray.optString(g)
+                        if (genre.isNotBlank()) add(genre)
+                    }
+                }
+            }
+            val yearStr = show.optString("premiered").takeIf { it.length >= 4 }?.substring(0, 4)
+            val yearInt = yearStr?.toIntOrNull()
+
+            if (!isAllowedAnimatedShow(
+                    type = type,
+                    language = language,
+                    genres = genres,
+                    title = title,
+                    premieredYear = yearInt,
+                    aniListAnimeEntries = aniListAnimeEntries
+                )
+            ) {
+                continue
+            }
+
+            val weight = show.optInt("weight", 0)
+            val rating = show.optJSONObject("rating")?.optDouble("average", 0.0) ?: 0.0
+            val score = weight + (rating * 8.0)
+            val subtitle = if (yearStr != null) "Animated Series • $yearStr" else "Animated Series"
+
+            ranked.add(
+                RankedShow(
+                    score = score,
+                    result = PosterSearchResult(
+                        id = "tvmaze_anim_$showId",
+                        title = title,
+                        subtitle = subtitle,
+                        posterUrl = posterUrl,
+                        category = MediaCategory.ANIMATED
+                    )
+                )
+            )
+        }
+        return ranked
+            .sortedByDescending { it.score }
+            .take(limit)
+            .map { it.result }
     }
 
     private suspend fun searchAnimated(query: String): List<PosterSearchResult> = coroutineScope {
@@ -1305,7 +1802,7 @@ class PosterSearchService {
         return httpsUrl.replace(IMDB_IMAGE_SUFFIX_REGEX, "._V1_UX600_.")
     }
 
-    private data class RawItunesMovie(
+    internal data class RawItunesMovie(
         val trackId: Long,
         val title: String,
         val artistName: String,
@@ -1316,6 +1813,67 @@ class PosterSearchService {
         val yearInt: Int?,
         val posterUrl: String
     )
+
+    internal fun parseItunesRssTopMovies(responseText: String): List<RawItunesMovie> {
+        val feed = JSONObject(responseText).optJSONObject("feed") ?: return emptyList()
+        val entries = feed.optJSONArray("entry") ?: run {
+            feed.optJSONObject("entry")?.let { JSONArray().put(it) } ?: return emptyList()
+        }
+
+        val list = ArrayList<RawItunesMovie>(entries.length())
+        for (i in 0 until entries.length()) {
+            val item = entries.optJSONObject(i) ?: continue
+            val images = item.optJSONArray("im:image")
+            val rawArtwork = if (images != null && images.length() > 0) {
+                images.optJSONObject(images.length() - 1)?.optString("label").orEmpty()
+            } else {
+                ""
+            }
+            if (rawArtwork.isBlank()) continue
+            val posterUrl = rawArtwork
+                .replace("http://", "https://")
+                .replace(Regex("\\d+x\\d+bb"), "600x900bb")
+            if (!posterUrl.startsWith("https://")) continue
+
+            val title = item.optJSONObject("im:name")?.optString("label")
+                ?.takeIf { it.isNotBlank() } ?: continue
+            val trackId = item.optJSONObject("id")
+                ?.optJSONObject("attributes")
+                ?.optString("im:id")
+                ?.toLongOrNull() ?: i.toLong()
+            val primaryGenre = item.optJSONObject("category")
+                ?.optJSONObject("attributes")
+                ?.optString("label")
+                .orEmpty()
+            val artistName = item.optJSONObject("im:artist")
+                ?.optString("label")
+                .orEmpty()
+            val releaseLabel = item.optJSONObject("im:releaseDate")
+                ?.optString("label")
+                .orEmpty()
+            val yearStr = releaseLabel.takeIf { it.length >= 4 }?.substring(0, 4)?.takeIf { yr ->
+                yr.all { it.isDigit() }
+            }
+            val description = item.optJSONObject("summary")
+                ?.optString("label")
+                .orEmpty()
+
+            list.add(
+                RawItunesMovie(
+                    trackId = trackId,
+                    title = title,
+                    artistName = artistName,
+                    kind = "feature-movie",
+                    primaryGenre = primaryGenre,
+                    description = description,
+                    yearStr = yearStr,
+                    yearInt = yearStr?.toIntOrNull(),
+                    posterUrl = posterUrl
+                )
+            )
+        }
+        return list
+    }
 
     private fun queryItunesRawMovies(
         query: String,
@@ -2121,6 +2679,42 @@ class PosterSearchService {
             put("variables", JSONObject().apply { put("search", query) })
         }
         val responseText = httpPostJson("https://graphql.anilist.co", payload.toString())
+        return parseAniListTitleEntries(responseText)
+    }
+
+    private fun fetchAniListTrendingTitleEntries(
+        formats: List<String>
+    ): List<AniListTitleEntry> {
+        val formatLiteral = formats.joinToString(", ")
+        val graphqlQuery = """
+            query {
+              Page(page: 1, perPage: 50) {
+                media(
+                  type: ANIME,
+                  format_in: [$formatLiteral],
+                  sort: [TRENDING_DESC, POPULARITY_DESC]
+                ) {
+                  seasonYear
+                  startDate {
+                    year
+                  }
+                  title {
+                    english
+                    romaji
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val payload = JSONObject().apply {
+            put("query", graphqlQuery)
+        }
+        val responseText = httpPostJson("https://graphql.anilist.co", payload.toString())
+        return parseAniListTitleEntries(responseText)
+    }
+
+    private fun parseAniListTitleEntries(responseText: String): List<AniListTitleEntry> {
         val mediaArray = JSONObject(responseText)
             .optJSONObject("data")
             ?.optJSONObject("Page")
@@ -2589,6 +3183,7 @@ class PosterSearchService {
 
     companion object {
         private const val SEARCH_CACHE_TTL_MS = 5 * 60_000L
+        private const val TRENDING_CACHE_TTL_MS = 20 * 60_000L
         private const val VARIANTS_CACHE_TTL_MS = 10 * 60_000L
         private const val MAX_SEARCH_CACHE_ENTRIES = 48
         private const val MAX_VARIANTS_CACHE_ENTRIES = 64

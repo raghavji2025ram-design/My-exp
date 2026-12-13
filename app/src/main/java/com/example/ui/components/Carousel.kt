@@ -167,7 +167,8 @@ fun Carousel(
     onFlipCenter: () -> Unit,
     onInteractionChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
-    centerFrontOverlay: @Composable BoxScope.(card: PosterCard, cardWidth: Dp) -> Unit = { _, _ -> }
+    centerFrontOverlay: @Composable BoxScope.(card: PosterCard, cardWidth: Dp) -> Unit = { _, _ -> },
+    centerBackOverlay: @Composable BoxScope.(card: PosterCard, cardWidth: Dp) -> Unit = { _, _ -> }
 ) {
     if (cards.isEmpty()) return
 
@@ -420,6 +421,11 @@ fun Carousel(
                         frontOverlay = {
                             if (isTargetCenter) {
                                 centerFrontOverlay(card, cardWidth)
+                            }
+                        },
+                        backOverlay = {
+                            if (isTargetCenter) {
+                                centerBackOverlay(card, cardWidth)
                             }
                         }
                     )

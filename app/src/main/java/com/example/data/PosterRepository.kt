@@ -21,6 +21,8 @@ import com.example.model.PosterSettings
 import com.example.model.RotationSpeed
 import com.example.model.UserProfile
 import com.example.model.WatchingCardSize
+import com.example.model.normalizeCardRating
+import com.example.model.sanitizeOneLineNote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -463,6 +465,11 @@ class PosterRepository(private val context: Context) {
                         put("sourceWatchingId", card.sourceWatchingId ?: "")
                         put("sourceResultId", card.sourceResultId ?: "")
                         put("releaseYear", card.releaseYear)
+                        put("activeSeason", card.safeActiveSeason)
+                        put("seasonCount", card.safeSeasonCount)
+                        put("seasonEpisodes", serializeSeasonEpisodes(card.seasonEpisodes))
+                        normalizeCardRating(card.rating)?.let { put("rating", it.toDouble()) }
+                        put("oneLineNote", sanitizeOneLineNote(card.oneLineNote))
                     }
                     array.put(obj)
                 }
@@ -598,6 +605,15 @@ class PosterRepository(private val context: Context) {
                     val obj = array.optJSONObject(i) ?: continue
                     val frontAsset = obj.optString("frontAsset").ifBlank { obj.optString("frontPath") }
                     val backAsset = obj.optString("backAsset").ifBlank { obj.optString("backPath") }
+                    val episodes = parseSeasonEpisodes(obj.optJSONObject("seasonEpisodes"))
+                    val parsedActiveSeason = obj.optInt("activeSeason", 1).coerceIn(1, PosterCard.MAX_SEASONS)
+                    val parsedSeasonCount = obj.optInt("seasonCount", PosterCard.DEFAULT_SEASONS)
+                        .coerceIn(PosterCard.DEFAULT_SEASONS, PosterCard.MAX_SEASONS)
+                    val parsedRating = if (obj.has("rating") && !obj.isNull("rating")) {
+                        normalizeCardRating(obj.optDouble("rating", -1.0).toFloat())
+                    } else {
+                        null
+                    }
                     result.add(
                         PosterCard(
                             id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
@@ -607,7 +623,12 @@ class PosterRepository(private val context: Context) {
                             isPlaceholder = false,
                             sourceWatchingId = obj.optString("sourceWatchingId").takeIf { it.isNotBlank() },
                             sourceResultId = obj.optString("sourceResultId").takeIf { it.isNotBlank() },
-                            releaseYear = obj.optString("releaseYear", "")
+                            releaseYear = obj.optString("releaseYear", ""),
+                            activeSeason = parsedActiveSeason,
+                            seasonCount = maxOf(parsedSeasonCount, parsedActiveSeason, episodes.keys.maxOrNull() ?: 1),
+                            seasonEpisodes = episodes,
+                            rating = parsedRating,
+                            oneLineNote = sanitizeOneLineNote(obj.optString("oneLineNote", ""))
                         )
                     )
                 }
@@ -739,6 +760,15 @@ class PosterRepository(private val context: Context) {
             val obj = array.optJSONObject(i) ?: continue
             val frontPath = obj.optString("frontPath").takeIf { it.isNotBlank() && File(it).exists() }
             val backPath = obj.optString("backPath").takeIf { it.isNotBlank() && File(it).exists() }
+            val episodes = parseSeasonEpisodes(obj.optJSONObject("seasonEpisodes"))
+            val parsedActiveSeason = obj.optInt("activeSeason", 1).coerceIn(1, PosterCard.MAX_SEASONS)
+            val parsedSeasonCount = obj.optInt("seasonCount", PosterCard.DEFAULT_SEASONS)
+                .coerceIn(PosterCard.DEFAULT_SEASONS, PosterCard.MAX_SEASONS)
+            val parsedRating = if (obj.has("rating") && !obj.isNull("rating")) {
+                normalizeCardRating(obj.optDouble("rating", -1.0).toFloat())
+            } else {
+                null
+            }
             list.add(
                 PosterCard(
                     id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
@@ -748,7 +778,12 @@ class PosterRepository(private val context: Context) {
                     isPlaceholder = obj.optBoolean("isPlaceholder", false),
                     sourceWatchingId = obj.optString("sourceWatchingId").takeIf { it.isNotBlank() },
                     sourceResultId = obj.optString("sourceResultId").takeIf { it.isNotBlank() },
-                    releaseYear = obj.optString("releaseYear", "")
+                    releaseYear = obj.optString("releaseYear", ""),
+                    activeSeason = parsedActiveSeason,
+                    seasonCount = maxOf(parsedSeasonCount, parsedActiveSeason, episodes.keys.maxOrNull() ?: 1),
+                    seasonEpisodes = episodes,
+                    rating = parsedRating,
+                    oneLineNote = sanitizeOneLineNote(obj.optString("oneLineNote", ""))
                 )
             )
         }
@@ -767,10 +802,42 @@ class PosterRepository(private val context: Context) {
                 put("sourceWatchingId", card.sourceWatchingId ?: "")
                 put("sourceResultId", card.sourceResultId ?: "")
                 put("releaseYear", card.releaseYear)
+                put("activeSeason", card.safeActiveSeason)
+                put("seasonCount", card.safeSeasonCount)
+                put("seasonEpisodes", serializeSeasonEpisodes(card.seasonEpisodes))
+                normalizeCardRating(card.rating)?.let { put("rating", it.toDouble()) }
+                put("oneLineNote", sanitizeOneLineNote(card.oneLineNote))
             }
             array.put(obj)
         }
         return array
+    }
+
+    private fun parseSeasonEpisodes(obj: JSONObject?): Map<Int, Int> {
+        if (obj == null) return emptyMap()
+        val map = linkedMapOf<Int, Int>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val season = key.toIntOrNull() ?: continue
+            if (season in 1..PosterCard.MAX_SEASONS) {
+                val ep = obj.optInt(key, 0).coerceIn(0, PosterCard.MAX_EPISODES)
+                if (ep > 0) {
+                    map[season] = ep
+                }
+            }
+        }
+        return map
+    }
+
+    private fun serializeSeasonEpisodes(episodes: Map<Int, Int>): JSONObject {
+        return JSONObject().apply {
+            episodes.forEach { (season, ep) ->
+                if (season in 1..PosterCard.MAX_SEASONS && ep > 0) {
+                    put(season.toString(), ep.coerceIn(0, PosterCard.MAX_EPISODES))
+                }
+            }
+        }
     }
 
     private fun parseCategorySet(array: JSONArray?): Set<MediaCategory> {

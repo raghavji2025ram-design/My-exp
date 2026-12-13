@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -145,9 +146,11 @@ fun PosterSearchSheet(
     onSelectVariant: (String) -> Unit = {},
     onCloseVariants: () -> Unit = {},
     onAddSelectedVariant: () -> Unit = {},
+    onOpenNews: (PosterSearchResult) -> Unit = {},
+    isNewsOpen: Boolean = false,
     onPickGalleryPhoto: (() -> Unit)? = null
 ) {
-    BackHandler(enabled = isOpen && selectedVariantTarget == null) {
+    BackHandler(enabled = isOpen && selectedVariantTarget == null && !isNewsOpen) {
         onDismiss()
     }
 
@@ -495,6 +498,17 @@ fun PosterSearchSheet(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
+                                    if (resultsState.isTrending) {
+                                        item(
+                                            span = { GridItemSpan(2) },
+                                            key = "search_trending_header"
+                                        ) {
+                                            SearchTrendingBanner(
+                                                category = searchCategory,
+                                                isHinglish = isHinglish
+                                            )
+                                        }
+                                    }
                                     itemsIndexed(
                                         items = resultsState.items,
                                         key = { _, item -> item.id }
@@ -510,6 +524,7 @@ fun PosterSearchSheet(
                                             reducedMotion = reducedMotion,
                                             testTag = "search_result_card_$index",
                                             onOpenVariants = { onOpenVariants(item) },
+                                            onOpenNews = { onOpenNews(item) },
                                             onLongPressChange = { holding ->
                                                 heldSearchResult = if (holding) {
                                                     item
@@ -674,6 +689,90 @@ private fun SearchLockedSectionPill(
 }
 
 @Composable
+private fun SearchTrendingBanner(
+    category: MediaCategory,
+    isHinglish: Boolean
+) {
+    val sectionTheme = LocalSectionTheme.current
+    val categoryLabel = stringResource(
+        when (category) {
+            MediaCategory.ANIME -> R.string.category_anime
+            MediaCategory.SERIES -> R.string.category_series
+            MediaCategory.MOVIE -> R.string.category_movie
+            MediaCategory.ANIMATED -> R.string.category_animated
+        }
+    )
+    val titleText = stringResource(
+        if (isHinglish) R.string.search_trending_title_hi else R.string.search_trending_title,
+        categoryLabel
+    )
+    val badgeText = stringResource(
+        if (isHinglish) R.string.search_trending_badge_hi else R.string.search_trending_badge
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (sectionTheme.isLight) sectionTheme.surfaceElevated
+                else sectionTheme.deepContainer.copy(alpha = 0.28f)
+            )
+            .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.36f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("search_trending_header"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(sectionTheme.accentTint.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_trending_up),
+                    contentDescription = stringResource(R.string.cd_trending_posters),
+                    tint = sectionTheme.accentTint,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Text(
+                text = titleText,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = sectionTheme.primaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(sectionTheme.accentFill)
+                .padding(horizontal = 9.dp, vertical = 3.dp)
+        ) {
+            Text(
+                text = badgeText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.6.sp
+                ),
+                color = sectionTheme.onAccentFill,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 private fun SearchStatusCard(
     message: String,
     showRetry: Boolean = false,
@@ -745,6 +844,7 @@ private fun SearchPosterCard(
     reducedMotion: Boolean,
     testTag: String,
     onOpenVariants: () -> Unit = {},
+    onOpenNews: () -> Unit = {},
     onLongPressChange: (Boolean) -> Unit = {},
     onSwipedToWatching: () -> Unit
 ) {
@@ -752,6 +852,7 @@ private fun SearchPosterCard(
     val haptic = LocalHapticFeedback.current
     val latestOnLongPressChange by rememberUpdatedState(onLongPressChange)
     val latestOnOpenVariants by rememberUpdatedState(onOpenVariants)
+    val latestOnOpenNews by rememberUpdatedState(onOpenNews)
     var isHolding by remember(result.id) { mutableStateOf(false) }
 
     DisposableEffect(result.id) {
@@ -874,6 +975,16 @@ private fun SearchPosterCard(
                 .fillMaxSize()
                 .background(bottomScrimBrush)
         )
+
+        // Top-left News & release updates icon directly over card
+        if (!isSecretCard) {
+            CardNewsIconButton(
+                title = result.title,
+                onClick = latestOnOpenNews,
+                testTag = "${testTag}_news_button",
+                modifier = Modifier.align(Alignment.TopStart)
+            )
+        }
 
         // Subtle Variants/Secret pill badge in top-right corner
         val badgeColor = if (isSecretCard) Color(0xFFF6D365) else sectionTheme.accentTint

@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.audio.CardSoundPlayer
+import com.example.data.MediaNewsService
 import com.example.data.PosterRepository
 import com.example.data.PosterSearchService
 import com.example.data.ProfileCardExporter
@@ -15,6 +16,7 @@ import com.example.model.AppThemeMode
 import com.example.model.CategoryCollection
 import com.example.model.DailyPackFrequency
 import com.example.model.MediaCategory
+import com.example.model.MediaNewsState
 import com.example.model.PackReason
 import com.example.model.PosterBoxUiState
 import com.example.model.PosterCard
@@ -27,6 +29,8 @@ import com.example.model.SecretCards
 import com.example.model.ToastData
 import com.example.model.UserProfile
 import com.example.model.WatchingCardSize
+import com.example.model.normalizeCardRating
+import com.example.model.sanitizeOneLineNote
 import java.util.Calendar
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +51,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
     private val repository = PosterRepository(application.applicationContext)
     private val searchService = PosterSearchService()
+    private val newsService = MediaNewsService()
     private val soundPlayer = CardSoundPlayer(application.applicationContext)
 
     private val _uiState = MutableStateFlow(PosterBoxUiState())
@@ -55,6 +60,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     private var toastJob: Job? = null
     private var searchJob: Job? = null
     private var variantsJob: Job? = null
+    private var newsJob: Job? = null
     private var persistIndexJob: Job? = null
 
     init {
@@ -117,6 +123,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     !latest.isSearchOpen &&
                     !latest.isRegisterDialogOpen &&
                     !latest.isProfileCardOpen &&
+                    latest.editingBackCard == null &&
                     !latest.isFavoritesCenterFlipped &&
                     latest.favorites.size > 1
                 if (shouldRotate) {
@@ -170,7 +177,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 favoritesCenterIndex = nextCollection.favoritesCenterIndex,
                 watchingCenterIndex = nextCollection.watchingCenterIndex,
                 isFavoritesCenterFlipped = false,
-                isWatchingCenterFlipped = false
+                isWatchingCenterFlipped = false,
+                editingBackCard = null
             ).withRecomputedAddedIds()
         }
         if (didChange) {
@@ -274,7 +282,12 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             isPlaceholder = false,
             sourceWatchingId = sourceCard.id,
             sourceResultId = sourceCard.sourceResultId,
-            releaseYear = sourceCard.releaseYear
+            releaseYear = sourceCard.releaseYear,
+            activeSeason = sourceCard.safeActiveSeason,
+            seasonCount = sourceCard.safeSeasonCount,
+            seasonEpisodes = sourceCard.seasonEpisodes,
+            rating = normalizeCardRating(sourceCard.rating),
+            oneLineNote = sanitizeOneLineNote(sourceCard.oneLineNote)
         )
 
         _uiState.update { state ->
@@ -446,6 +459,144 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             showToast(getLocalizedString(R.string.toast_photo_updated, R.string.toast_photo_updated_hi))
             persistCurrentState()
             pruneUnusedFiles()
+        }
+    }
+
+    fun openCardBackEditor(card: PosterCard, isFavorite: Boolean) {
+        if (card.isPlaceholder || card.sourceResultId == SecretCards.RAGHAV_CARD_ID) return
+        _uiState.update {
+            it.copy(
+                editingBackCard = card,
+                editingBackIsFavorite = isFavorite,
+                isCategoryMenuOpen = false
+            )
+        }
+    }
+
+    fun closeCardBackEditor() {
+        _uiState.update { it.copy(editingBackCard = null) }
+    }
+
+    fun cycleCardSeason(cardId: String, isFavorite: Boolean) {
+        var updated = false
+        _uiState.update { state ->
+            mutateCardInActiveCategory(
+                state = state,
+                cardId = cardId,
+                isFavorite = isFavorite
+            ) { card ->
+                updated = true
+                val count = card.safeSeasonCount
+                val nextSeason = if (card.safeActiveSeason >= count) 1 else card.safeActiveSeason + 1
+                card.copy(activeSeason = nextSeason, seasonCount = count)
+            }
+        }
+        if (updated) {
+            playCardScrollIfEnabled()
+            persistCurrentState()
+        }
+    }
+
+    fun incrementCardEpisode(cardId: String, isFavorite: Boolean) {
+        var updated = false
+        _uiState.update { state ->
+            mutateCardInActiveCategory(
+                state = state,
+                cardId = cardId,
+                isFavorite = isFavorite
+            ) { card ->
+                updated = true
+                val season = card.safeActiveSeason
+                val nextEp = (card.currentEpisode + 1).coerceIn(0, PosterCard.MAX_EPISODES)
+                val nextMap = card.seasonEpisodes.toMutableMap().apply {
+                    this[season] = nextEp
+                }
+                card.copy(
+                    activeSeason = season,
+                    seasonCount = card.safeSeasonCount,
+                    seasonEpisodes = nextMap
+                )
+            }
+        }
+        if (updated) {
+            playCardScrollIfEnabled()
+            persistCurrentState()
+        }
+    }
+
+    fun saveCardBackTracker(
+        cardId: String,
+        isFavorite: Boolean,
+        activeSeason: Int,
+        seasonCount: Int,
+        seasonEpisodes: Map<Int, Int>,
+        rating: Float?,
+        oneLineNote: String
+    ) {
+        val cleanActiveSeason = activeSeason.coerceIn(1, PosterCard.MAX_SEASONS)
+        val sanitizedEpisodes = buildMap {
+            seasonEpisodes.forEach { (season, ep) ->
+                if (season in 1..PosterCard.MAX_SEASONS) {
+                    val cleanEp = ep.coerceIn(0, PosterCard.MAX_EPISODES)
+                    if (cleanEp > 0) {
+                        put(season, cleanEp)
+                    }
+                }
+            }
+        }
+        val cleanSeasonCount = maxOf(
+            PosterCard.DEFAULT_SEASONS,
+            seasonCount,
+            cleanActiveSeason,
+            sanitizedEpisodes.keys.maxOrNull() ?: 1
+        ).coerceAtMost(PosterCard.MAX_SEASONS)
+        val cleanRating = normalizeCardRating(rating)
+        val cleanNote = sanitizeOneLineNote(oneLineNote)
+
+        var didSave = false
+        _uiState.update { state ->
+            mutateCardInActiveCategory(
+                state = state,
+                cardId = cardId,
+                isFavorite = isFavorite
+            ) { card ->
+                didSave = true
+                card.copy(
+                    activeSeason = cleanActiveSeason,
+                    seasonCount = cleanSeasonCount,
+                    seasonEpisodes = sanitizedEpisodes,
+                    rating = cleanRating,
+                    oneLineNote = cleanNote
+                )
+            }.copy(editingBackCard = null)
+        }
+        if (didSave) {
+            playCardScrollIfEnabled()
+            persistCurrentState()
+            showToast(getLocalizedString(R.string.toast_tracker_saved, R.string.toast_tracker_saved_hi))
+        }
+    }
+
+    private fun mutateCardInActiveCategory(
+        state: PosterBoxUiState,
+        cardId: String,
+        isFavorite: Boolean,
+        transform: (PosterCard) -> PosterCard
+    ): PosterBoxUiState {
+        if (isFavorite) {
+            val idx = state.favorites.indexOfFirst { it.id == cardId }
+            if (idx == -1) return state
+            val updatedList = state.favorites.toMutableList().apply {
+                this[idx] = transform(this[idx])
+            }
+            return state.withActiveCollectionUpdated(favorites = updatedList)
+        } else {
+            val idx = state.watching.indexOfFirst { it.id == cardId }
+            if (idx == -1) return state
+            val updatedList = state.watching.toMutableList().apply {
+                this[idx] = transform(this[idx])
+            }
+            return state.withActiveCollectionUpdated(watching = updatedList)
         }
     }
 
@@ -642,15 +793,29 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
     fun openSearch() {
         searchJob?.cancel()
+        var shouldLoadTrending = false
+        var targetCategory = MediaCategory.ANIME
         _uiState.update { state ->
             val categoryChanged = state.searchCategory != state.activeCategory
+            val nextQuery = if (categoryChanged) "" else state.searchQuery
+            val nextResultsState = if (categoryChanged) SearchResultsState.Idle else state.searchResultsState
+            targetCategory = state.activeCategory
+            shouldLoadTrending = nextQuery.isBlank() &&
+                (categoryChanged ||
+                    nextResultsState is SearchResultsState.Idle ||
+                    nextResultsState is SearchResultsState.Error ||
+                    nextResultsState is SearchResultsState.Empty ||
+                    (nextResultsState is SearchResultsState.Success && !nextResultsState.isTrending))
             state.copy(
                 isSearchOpen = true,
                 isCategoryMenuOpen = false,
                 searchCategory = state.activeCategory,
-                searchQuery = if (categoryChanged) "" else state.searchQuery,
-                searchResultsState = if (categoryChanged) SearchResultsState.Idle else state.searchResultsState
+                searchQuery = nextQuery,
+                searchResultsState = nextResultsState
             ).withRecomputedAddedIds()
+        }
+        if (shouldLoadTrending) {
+            loadTrendingPosters(targetCategory)
         }
     }
 
@@ -682,6 +847,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         val query = _uiState.value.searchQuery
         if (query.isNotBlank()) {
             triggerSearch(query = query, category = category, debounceMs = 0L)
+        } else {
+            loadTrendingPosters(category)
         }
     }
 
@@ -689,13 +856,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(searchQuery = query) }
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
-            searchJob?.cancel()
-            _uiState.update {
-                it.copy(
-                    searchResultsState = SearchResultsState.Idle,
-                    addedSearchIds = emptySet()
-                )
-            }
+            loadTrendingPosters(_uiState.value.searchCategory)
             return
         }
         val debounceMs = if (trimmed.equals(SecretCards.RAGHAV_TRIGGER, ignoreCase = true)) 0L else 260L
@@ -706,16 +867,45 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val trimmed = state.searchQuery.trim()
         if (trimmed.isEmpty()) {
-            searchJob?.cancel()
-            _uiState.update {
-                it.copy(
-                    searchResultsState = SearchResultsState.Idle,
-                    addedSearchIds = emptySet()
-                )
-            }
+            loadTrendingPosters(state.searchCategory)
             return
         }
         triggerSearch(query = trimmed, category = state.searchCategory, debounceMs = 0L)
+    }
+
+    private fun loadTrendingPosters(category: MediaCategory) {
+        searchJob?.cancel()
+        _uiState.update {
+            it.copy(
+                searchResultsState = SearchResultsState.Loading,
+                addedSearchIds = emptySet()
+            )
+        }
+        searchJob = viewModelScope.launch {
+            val result = searchService.fetchTrendingPosters(category = category)
+            _uiState.update { current ->
+                if (current.searchQuery.isNotBlank() || current.searchCategory != category) {
+                    return@update current
+                }
+                result.fold(
+                    onSuccess = { items ->
+                        current.copy(
+                            searchResultsState = if (items.isEmpty()) {
+                                SearchResultsState.Empty
+                            } else {
+                                SearchResultsState.Success(items = items, isTrending = true)
+                            }
+                        ).withRecomputedAddedIds()
+                    },
+                    onFailure = {
+                        current.copy(
+                            searchResultsState = SearchResultsState.Error,
+                            addedSearchIds = emptySet()
+                        )
+                    }
+                )
+            }
+        }
     }
 
     private fun triggerSearch(query: String, category: MediaCategory, debounceMs: Long) {
@@ -741,7 +931,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                             searchResultsState = if (items.isEmpty()) {
                                 SearchResultsState.Empty
                             } else {
-                                SearchResultsState.Success(items)
+                                SearchResultsState.Success(items = items, isTrending = false)
                             }
                         ).withRecomputedAddedIds()
                     },
@@ -844,6 +1034,104 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         val target = state.selectedVariantTarget ?: return
         val chosenUrl = state.selectedPosterVariantUrl.ifBlank { target.posterUrl }
         addSearchPosterToWatching(target.copy(posterUrl = chosenUrl))
+    }
+
+    private var activeNewsSourceId: String? = null
+    private var activeNewsYear: String? = null
+
+    fun openNewsForSearchResult(result: PosterSearchResult) {
+        if (result.id == SecretCards.RAGHAV_CARD_ID || result.posterUrl == SecretCards.RAGHAV_POSTER_URI) return
+        val yearMatch = Regex("\\b(19|20)\\d{2}\\b").find(result.subtitle)?.value
+        startNewsFetch(
+            title = result.title,
+            category = result.category,
+            sourceResultId = result.id,
+            releaseYear = yearMatch,
+            posterUrl = result.posterUrl
+        )
+    }
+
+    fun openNewsForCard(card: PosterCard) {
+        if (card.isPlaceholder || card.sourceResultId == SecretCards.RAGHAV_CARD_ID) return
+        val cleanTitle = card.title.trim()
+        if (cleanTitle.isEmpty()) return
+        val activeCat = _uiState.value.activeCategory
+        val posterPath = card.frontPath ?: card.backPath
+        startNewsFetch(
+            title = cleanTitle,
+            category = activeCat,
+            sourceResultId = card.sourceResultId,
+            releaseYear = card.releaseYear.takeIf { it.isNotBlank() },
+            posterUrl = posterPath
+        )
+    }
+
+    fun retryNews() {
+        val state = _uiState.value
+        if (!state.isNewsSheetOpen || state.newsTargetTitle.isBlank()) return
+        startNewsFetch(
+            title = state.newsTargetTitle,
+            category = state.newsTargetCategory,
+            sourceResultId = activeNewsSourceId,
+            releaseYear = activeNewsYear,
+            posterUrl = state.newsTargetPosterUrl
+        )
+    }
+
+    fun closeNewsSheet() {
+        newsJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isNewsSheetOpen = false,
+                mediaNewsState = MediaNewsState.Idle
+            )
+        }
+    }
+
+    private fun startNewsFetch(
+        title: String,
+        category: MediaCategory,
+        sourceResultId: String?,
+        releaseYear: String?,
+        posterUrl: String?
+    ) {
+        newsJob?.cancel()
+        activeNewsSourceId = sourceResultId
+        activeNewsYear = releaseYear
+        _uiState.update {
+            it.copy(
+                isNewsSheetOpen = true,
+                newsTargetTitle = title,
+                newsTargetCategory = category,
+                newsTargetPosterUrl = posterUrl,
+                mediaNewsState = MediaNewsState.Loading
+            )
+        }
+        newsJob = viewModelScope.launch {
+            val result = newsService.fetchMediaNews(
+                title = title,
+                category = category,
+                sourceResultId = sourceResultId,
+                releaseYear = releaseYear,
+                posterUrl = posterUrl
+            )
+            _uiState.update { current ->
+                if (!current.isNewsSheetOpen ||
+                    current.newsTargetTitle != title ||
+                    current.newsTargetCategory != category
+                ) {
+                    return@update current
+                }
+                result.fold(
+                    onSuccess = { info ->
+                        current.copy(mediaNewsState = MediaNewsState.Success(info))
+                    },
+                    onFailure = {
+                        current.copy(mediaNewsState = MediaNewsState.Error)
+                    }
+                )
+            }
+        }
     }
 
     fun addSearchPosterToWatching(result: PosterSearchResult) {

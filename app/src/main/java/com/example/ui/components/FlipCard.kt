@@ -91,7 +91,8 @@ fun FlipCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongPressChange: (Boolean) -> Unit = {},
-    frontOverlay: @Composable BoxScope.() -> Unit = {}
+    frontOverlay: @Composable BoxScope.() -> Unit = {},
+    backOverlay: @Composable BoxScope.() -> Unit = {}
 ) {
     val densityObj = LocalDensity.current
     val density = densityObj.density
@@ -460,6 +461,7 @@ fun FlipCard(
                         defaultBackgroundResId = defaultBackgroundResId,
                         contentDescription = stringResource(R.string.cd_poster_back)
                     )
+                    backOverlay()
                 }
             }
         }

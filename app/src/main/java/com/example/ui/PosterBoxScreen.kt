@@ -113,9 +113,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.model.AppLanguage
 import com.example.model.MediaCategory
+import com.example.model.SecretCards
 import com.example.model.UserProfile
+import com.example.ui.components.CardBackEditorModal
+import com.example.ui.components.CardBackTrackerOverlay
+import com.example.ui.components.CardNewsIconButton
 import com.example.ui.components.Carousel
 import com.example.ui.components.CarouselStyle
+import com.example.ui.components.PosterNewsModal
 import com.example.ui.components.PosterSearchSheet
 import com.example.ui.components.ProfileCardModal
 import com.example.ui.components.RegisterProfileModal
@@ -198,8 +203,10 @@ fun PosterBoxScreen(
         enabled = uiState.isCategoryMenuOpen &&
             !uiState.isSettingsOpen &&
             !uiState.isSearchOpen &&
+            !uiState.isNewsSheetOpen &&
             !uiState.isRegisterDialogOpen &&
-            !uiState.isProfileCardOpen
+            !uiState.isProfileCardOpen &&
+            uiState.editingBackCard == null
     ) {
         viewModel.closeCategoryMenu()
     }
@@ -426,7 +433,33 @@ fun PosterBoxScreen(
                             onSelectIndex = { viewModel.selectFavoritesIndex(it) },
                             onSwipeSelectIndex = { viewModel.selectFavoritesIndex(it, fromSwipe = true) },
                             onFlipCenter = viewModel::toggleFavoritesCenterFlip,
-                            onInteractionChange = viewModel::setFavoritesUserTouching
+                            onInteractionChange = viewModel::setFavoritesUserTouching,
+                            centerFrontOverlay = { card, _ ->
+                                if (!card.isPlaceholder &&
+                                    card.title.isNotBlank() &&
+                                    card.sourceResultId != SecretCards.RAGHAV_CARD_ID
+                                ) {
+                                    CardNewsIconButton(
+                                        title = card.title,
+                                        onClick = { viewModel.openNewsForCard(card) },
+                                        testTag = "favorites_center_news_button",
+                                        compact = true,
+                                        modifier = Modifier.align(Alignment.TopStart)
+                                    )
+                                }
+                            },
+                            centerBackOverlay = { card, _ ->
+                                if (!card.isPlaceholder && card.sourceResultId != SecretCards.RAGHAV_CARD_ID) {
+                                    CardBackTrackerOverlay(
+                                        card = card,
+                                        isHinglish = isHinglish,
+                                        testTagPrefix = "favorites",
+                                        onCycleSeason = { viewModel.cycleCardSeason(card.id, isFavorite = true) },
+                                        onIncrementEpisode = { viewModel.incrementCardEpisode(card.id, isFavorite = true) },
+                                        onOpenEditor = { viewModel.openCardBackEditor(card, isFavorite = true) }
+                                    )
+                                }
+                            }
                         )
                     }
                 }
@@ -520,6 +553,18 @@ fun PosterBoxScreen(
                             onSwipeSelectIndex = { viewModel.selectWatchingIndex(it, fromSwipe = true) },
                             onFlipCenter = viewModel::toggleWatchingCenterFlip,
                             centerFrontOverlay = { card, cardWidth ->
+                                if (!card.isPlaceholder &&
+                                    card.title.isNotBlank() &&
+                                    card.sourceResultId != SecretCards.RAGHAV_CARD_ID
+                                ) {
+                                    CardNewsIconButton(
+                                        title = card.title,
+                                        onClick = { viewModel.openNewsForCard(card) },
+                                        testTag = "watching_center_news_button",
+                                        compact = true,
+                                        modifier = Modifier.align(Alignment.TopStart)
+                                    )
+                                }
                                 SwipeToFavorite(
                                     cardId = card.id,
                                     cardWidth = cardWidth,
@@ -531,6 +576,18 @@ fun PosterBoxScreen(
                                         .align(Alignment.BottomCenter)
                                         .padding(horizontal = 8.dp, vertical = 6.dp)
                                 )
+                            },
+                            centerBackOverlay = { card, _ ->
+                                if (!card.isPlaceholder && card.sourceResultId != SecretCards.RAGHAV_CARD_ID) {
+                                    CardBackTrackerOverlay(
+                                        card = card,
+                                        isHinglish = isHinglish,
+                                        testTagPrefix = "watching",
+                                        onCycleSeason = { viewModel.cycleCardSeason(card.id, isFavorite = false) },
+                                        onIncrementEpisode = { viewModel.incrementCardEpisode(card.id, isFavorite = false) },
+                                        onOpenEditor = { viewModel.openCardBackEditor(card, isFavorite = false) }
+                                    )
+                                }
                             }
                         )
                     }
@@ -615,6 +672,8 @@ fun PosterBoxScreen(
             onSelectVariant = viewModel::selectPosterVariant,
             onCloseVariants = viewModel::closePosterVariants,
             onAddSelectedVariant = viewModel::addSelectedPosterVariant,
+            onOpenNews = viewModel::openNewsForSearchResult,
+            isNewsOpen = uiState.isNewsSheetOpen,
             onPickGalleryPhoto = {
                 photoPickerLauncher.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -675,6 +734,37 @@ fun PosterBoxScreen(
             onClearPendingPhoto = viewModel::clearPendingRegisterAvatar,
             onSubmit = viewModel::completeRegistration,
             onDismiss = viewModel::dismissRegisterDialog
+        )
+
+        // Card latest news, next episode & release date modal
+        PosterNewsModal(
+            isOpen = uiState.isNewsSheetOpen,
+            targetTitle = uiState.newsTargetTitle,
+            targetCategory = uiState.newsTargetCategory,
+            targetPosterUrl = uiState.newsTargetPosterUrl,
+            newsState = uiState.mediaNewsState,
+            isHinglish = isHinglish,
+            onDismiss = viewModel::closeNewsSheet,
+            onRetry = viewModel::retryNews
+        )
+
+        // Clean card-back tracker editor (Seasons, Episodes, Rating & One-Line Note)
+        CardBackEditorModal(
+            card = uiState.editingBackCard,
+            isHinglish = isHinglish,
+            onSave = { activeSeason, seasonCount, seasonEpisodes, rating, oneLineNote ->
+                val target = uiState.editingBackCard ?: return@CardBackEditorModal
+                viewModel.saveCardBackTracker(
+                    cardId = target.id,
+                    isFavorite = uiState.editingBackIsFavorite,
+                    activeSeason = activeSeason,
+                    seasonCount = seasonCount,
+                    seasonEpisodes = seasonEpisodes,
+                    rating = rating,
+                    oneLineNote = oneLineNote
+                )
+            },
+            onDismiss = viewModel::closeCardBackEditor
         )
     }
     }

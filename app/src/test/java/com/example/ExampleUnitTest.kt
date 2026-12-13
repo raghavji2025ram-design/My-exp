@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.PosterSearchService
 import com.example.model.CategoryCollection
 import com.example.model.DailyPackFrequency
 import com.example.model.MediaCategory
@@ -161,5 +162,101 @@ class ExampleUnitTest {
 
         assertEquals(setOf(MediaCategory.SERIES), decision.packedCategories)
         assertEquals(PackReason.IMPORTED, decision.packReason)
+    }
+
+    @Test
+    fun searchResultsState_tracksTrendingFlagAndCategoryFiltersRemainStrict() {
+        val service = PosterSearchService()
+        val item = com.example.model.PosterSearchResult(
+            id = "anilist_1",
+            title = "Solo Leveling",
+            subtitle = "Anime Series • 2024",
+            posterUrl = "https://example.com/solo.jpg",
+            category = MediaCategory.ANIME
+        )
+        val trendingSuccess = com.example.model.SearchResultsState.Success(
+            items = listOf(item),
+            isTrending = true
+        )
+        val regularSuccess = com.example.model.SearchResultsState.Success(
+            items = listOf(item)
+        )
+
+        assertTrue(trendingSuccess.isTrending)
+        assertTrue(!regularSuccess.isTrending)
+        assertTrue(
+            !service.isAllowedSeriesShow(
+                type = "Animation",
+                language = "Japanese",
+                genres = listOf("Action", "Anime"),
+                title = "Solo Leveling",
+                premieredYear = 2024,
+                aniListAnimeSeries = emptyList()
+            )
+        )
+        assertTrue(
+            service.isAllowedMovieItem(
+                kind = "feature-movie",
+                primaryGenreName = "Sci-Fi & Fantasy",
+                artistName = "Denis Villeneuve",
+                title = "Dune: Part Two",
+                releaseYear = 2024,
+                description = "Paul Atreides unites with the Fremen.",
+                aniListAnimeMovies = emptyList()
+            )
+        )
+    }
+
+    @Test
+    fun mediaNewsModels_storeReleaseAndArticleMetadataCleanly() {
+        val article = com.example.model.MediaNewsArticle(
+            title = "Solo Leveling Season 3 Update",
+            source = "AnimeNewsNetwork",
+            publishedAt = "13 Dec 2026",
+            summary = "Production committee teaser.",
+            url = "https://www.animenewsnetwork.com/news/solo-leveling-s3"
+        )
+        val info = com.example.model.MediaNewsInfo(
+            title = "Solo Leveling",
+            category = MediaCategory.ANIME,
+            posterUrl = "https://example.com/solo.jpg",
+            statusLabel = "Currently Airing",
+            releaseDateLabel = "6 Jan 2024",
+            nextEpisodeLabel = "Episode 13 • 20 Dec 2026",
+            nextEpisodeCountdown = "In 6d 4h",
+            scheduleOrRuntimeLabel = "TV • 13 Episodes",
+            overview = "Sung Jinwoo levels up.",
+            articles = listOf(article)
+        )
+        val state = com.example.model.MediaNewsState.Success(info)
+        assertEquals("Solo Leveling", state.info.title)
+        assertEquals("In 6d 4h", state.info.nextEpisodeCountdown)
+        assertEquals(1, state.info.articles.size)
+    }
+
+    @Test
+    fun posterCardBackTracker_defaultsToThreeSeasonsAndFormatsValuesCleanly() {
+        val freshCard = PosterCard(id = "c1", title = "Attack on Titan")
+        assertEquals(1, freshCard.safeActiveSeason)
+        assertEquals(3, freshCard.safeSeasonCount)
+        assertEquals("Season 1", freshCard.seasonTitle)
+        assertEquals(0, freshCard.currentEpisode)
+        assertEquals(null, freshCard.formattedRating)
+
+        val trackedCard = freshCard.copy(
+            activeSeason = 2,
+            seasonEpisodes = mapOf(1 to 25, 2 to 12, 3 to 22),
+            rating = 9.5f,
+            oneLineNote = "Season 2 betrayal reveal is legendary"
+        )
+        assertEquals("Season 2", trackedCard.seasonTitle)
+        assertEquals(12, trackedCard.currentEpisode)
+        assertEquals("9.5", trackedCard.formattedRating)
+        assertEquals("8", com.example.model.formatCardRating(8.0f))
+        assertEquals(null, com.example.model.formatCardRating(0f))
+        assertEquals(
+            "Line one Line two",
+            com.example.model.sanitizeOneLineNote("  Line one\n\nLine\ttwo  ")
+        )
     }
 }

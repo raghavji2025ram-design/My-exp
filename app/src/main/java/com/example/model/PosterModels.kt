@@ -22,8 +22,63 @@ data class PosterCard(
     val isPlaceholder: Boolean = false,
     val sourceWatchingId: String? = null,
     val sourceResultId: String? = null,
-    val releaseYear: String = ""
-)
+    val releaseYear: String = "",
+    val activeSeason: Int = 1,
+    val seasonCount: Int = 3,
+    val seasonEpisodes: Map<Int, Int> = emptyMap(),
+    val rating: Float? = null,
+    val oneLineNote: String = ""
+) {
+    val safeActiveSeason: Int
+        get() = activeSeason.coerceIn(1, MAX_SEASONS)
+
+    val safeSeasonCount: Int
+        get() = maxOf(
+            DEFAULT_SEASONS,
+            seasonCount,
+            safeActiveSeason,
+            seasonEpisodes.keys.maxOrNull() ?: 1
+        ).coerceAtMost(MAX_SEASONS)
+
+    val currentEpisode: Int
+        get() = (seasonEpisodes[safeActiveSeason] ?: 0).coerceIn(0, MAX_EPISODES)
+
+    val seasonTitle: String
+        get() = "Season $safeActiveSeason"
+
+    val formattedRating: String?
+        get() = formatCardRating(rating)
+
+    companion object {
+        const val DEFAULT_SEASONS = 3
+        const val MAX_SEASONS = 12
+        const val MAX_EPISODES = 9999
+        const val MAX_NOTE_LENGTH = 80
+    }
+}
+
+fun sanitizeOneLineNote(raw: String): String {
+    return raw.replace(Regex("[\\r\\n\\t]+"), " ")
+        .replace(Regex(" {2,}"), " ")
+        .trim()
+        .take(PosterCard.MAX_NOTE_LENGTH)
+}
+
+fun normalizeCardRating(value: Float?): Float? {
+    if (value == null || value.isNaN() || value <= 0f) return null
+    val clamped = value.coerceIn(0.5f, 10f)
+    return kotlin.math.round(clamped * 2f) / 2f
+}
+
+fun formatCardRating(value: Float?): String? {
+    val normalized = normalizeCardRating(value) ?: return null
+    val asInt = normalized.toInt()
+    return if (normalized == asInt.toFloat()) {
+        asInt.toString()
+    } else {
+        String.format(java.util.Locale.US, "%.1f", normalized)
+    }
+}
 
 enum class RotationSpeed(val intervalMs: Long) {
     SLOW(5000L),
@@ -109,9 +164,40 @@ data class PosterVariant(
 sealed interface SearchResultsState {
     data object Idle : SearchResultsState
     data object Loading : SearchResultsState
-    data class Success(val items: List<PosterSearchResult>) : SearchResultsState
+    data class Success(
+        val items: List<PosterSearchResult>,
+        val isTrending: Boolean = false
+    ) : SearchResultsState
     data object Empty : SearchResultsState
     data object Error : SearchResultsState
+}
+
+data class MediaNewsArticle(
+    val title: String,
+    val source: String,
+    val publishedAt: String,
+    val summary: String,
+    val url: String
+)
+
+data class MediaNewsInfo(
+    val title: String,
+    val category: MediaCategory,
+    val posterUrl: String?,
+    val statusLabel: String,
+    val releaseDateLabel: String,
+    val nextEpisodeLabel: String?,
+    val nextEpisodeCountdown: String?,
+    val scheduleOrRuntimeLabel: String?,
+    val overview: String?,
+    val articles: List<MediaNewsArticle>
+)
+
+sealed interface MediaNewsState {
+    data object Idle : MediaNewsState
+    data object Loading : MediaNewsState
+    data class Success(val info: MediaNewsInfo) : MediaNewsState
+    data object Error : MediaNewsState
 }
 
 object SecretCards {
@@ -175,6 +261,13 @@ data class PosterBoxUiState(
     val posterVariants: List<PosterVariant> = emptyList(),
     val selectedPosterVariantUrl: String = "",
     val isLoadingPosterVariants: Boolean = false,
+    val isNewsSheetOpen: Boolean = false,
+    val newsTargetTitle: String = "",
+    val newsTargetCategory: MediaCategory = MediaCategory.ANIME,
+    val newsTargetPosterUrl: String? = null,
+    val mediaNewsState: MediaNewsState = MediaNewsState.Idle,
+    val editingBackCard: PosterCard? = null,
+    val editingBackIsFavorite: Boolean = false,
     val categories: Map<MediaCategory, CategoryCollection> = emptyMap(),
     val favorites: List<PosterCard> = emptyList(),
     val watching: List<PosterCard> = emptyList(),

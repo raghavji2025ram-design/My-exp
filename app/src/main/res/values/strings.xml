@@ -110,6 +110,11 @@
     <string name="search_error">Could not reach internet. Check connection and retry.</string>
     <string name="search_error_hi">Internet connect nahi ho paya. Dobara try karo.</string>
     <string name="search_retry">Retry</string>
+    <string name="search_trending_title">Trending Today • %1$s</string>
+    <string name="search_trending_title_hi">Aaj Ke Trending • %1$s</string>
+    <string name="search_trending_badge">TODAY</string>
+    <string name="search_trending_badge_hi">AAJ</string>
+    <string name="cd_trending_posters">Trending posters</string>
     <string name="swipe_watching_prompt">Swipe to Experience</string>
     <string name="swipe_watching_prompt_hi">Experience me jodo</string>
     <string name="swipe_watching_adding">Adding...</string>
@@ -251,4 +256,59 @@
     <string name="pack_box_open_all">Open All (%1$d)</string>
     <string name="pack_box_open_all_hi">Sab Dabbe Kholo (%1$d)</string>
     <string name="cd_open_section_box">Open %1$s card box</string>
+
+    <!-- Card News, Next Episode & Release Date Updates -->
+    <string name="cd_open_card_news">Latest news and release updates for %1$s</string>
+    <string name="cd_close_news_sheet">Close news updates</string>
+    <string name="news_sheet_kicker">News &amp; Release Radar</string>
+    <string name="news_sheet_kicker_hi">Taaza News aur Release Date</string>
+    <string name="news_loading">Checking release dates, next episode &amp; news...</string>
+    <string name="news_loading_hi">Release date, agla episode aur news check ho rahi hai...</string>
+    <string name="news_error">Could not load updates. Check internet and retry.</string>
+    <string name="news_error_hi">News load nahi ho payi. Internet check karke retry karo.</string>
+    <string name="news_label_status">Status</string>
+    <string name="news_label_release">Release Date</string>
+    <string name="news_label_release_hi">Release Date</string>
+    <string name="news_label_next_episode">Next Episode / Season</string>
+    <string name="news_label_next_episode_hi">Agla Episode / Season</string>
+    <string name="news_label_schedule">Schedule / Details</string>
+    <string name="news_label_schedule_hi">Schedule / Jaankari</string>
+    <string name="news_label_overview">Story &amp; Info</string>
+    <string name="news_label_overview_hi">Story aur Jaankari</string>
+    <string name="news_section_latest">Latest Updates &amp; News</string>
+    <string name="news_section_latest_hi">Taaza Updates aur News</string>
+    <string name="news_articles_empty">No recent news headlines found for this title.</string>
+    <string name="news_articles_empty_hi">Is title ke liye abhi koi taaza news article nahi mila.</string>
+    <string name="news_badge_label">NEWS</string>
+
+    <!-- Card Back Tracker (Seasons, Episodes, Rating & One-Line Note) -->
+    <string name="card_back_season_format">Season %1$d</string>
+    <string name="card_back_episode_format">EP %1$d</string>
+    <string name="card_back_ep_plus_one">+1</string>
+    <string name="card_back_rating_empty">★ --</string>
+    <string name="card_back_rating_format">★ %1$s</string>
+    <string name="card_back_add_note">Add note…</string>
+    <string name="card_back_add_note_hi">Note likho…</string>
+    <string name="cd_cycle_season">Switch season</string>
+    <string name="cd_increment_episode">Add one watched episode</string>
+    <string name="cd_edit_card_back">Edit seasons, episodes, rating and note</string>
+    <string name="cd_close_back_editor">Close card tracker</string>
+    <string name="card_back_editor_title">Card Tracker</string>
+    <string name="card_back_editor_subtitle">Seasons, episode counter, rating &amp; one-line note</string>
+    <string name="card_back_editor_subtitle_hi">Seasons, episode counter, rating aur one-line note</string>
+    <string name="card_back_editor_seasons">Seasons</string>
+    <string name="card_back_editor_add_season">+ Season</string>
+    <string name="card_back_editor_episodes">Episodes (%1$s)</string>
+    <string name="card_back_editor_episodes_hi">Episodes (%1$s)</string>
+    <string name="card_back_editor_rating">Rating</string>
+    <string name="card_back_editor_rating_value">%1$s / 10</string>
+    <string name="card_back_editor_clear_rating">Clear</string>
+    <string name="card_back_editor_clear_rating_hi">Hatao</string>
+    <string name="card_back_editor_note">One-Line Note</string>
+    <string name="card_back_editor_note_hint">Best arc so far, must rewatch…</string>
+    <string name="card_back_editor_note_hint_hi">Jaise: Zabardast episode, mast story…</string>
+    <string name="card_back_editor_save">Save</string>
+    <string name="card_back_editor_save_hi">Save Karo</string>
+    <string name="toast_tracker_saved">Card tracker saved</string>
+    <string name="toast_tracker_saved_hi">Card details save ho gayi</string>
 </resources>

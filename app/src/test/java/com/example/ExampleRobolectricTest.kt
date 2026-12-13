@@ -245,7 +245,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `search opens with active category, switches tabs, and resets to idle on clear`() {
+    fun `search opens with active category, starts loading trending, and reloads trending on clear`() {
         val vm = createViewModel()
         vm.selectCategory(MediaCategory.SERIES)
         vm.toggleCategoryMenu()
@@ -255,13 +255,14 @@ class ExampleRobolectricTest {
         assertTrue(vm.uiState.value.isSearchOpen)
         assertFalse(vm.uiState.value.isCategoryMenuOpen)
         assertEquals(MediaCategory.SERIES, vm.uiState.value.searchCategory)
-        assertEquals(com.example.model.SearchResultsState.Idle, vm.uiState.value.searchResultsState)
+        assertEquals(com.example.model.SearchResultsState.Loading, vm.uiState.value.searchResultsState)
 
         vm.setSearchCategory(MediaCategory.MOVIE)
         assertEquals(MediaCategory.MOVIE, vm.uiState.value.searchCategory)
+        assertEquals(com.example.model.SearchResultsState.Loading, vm.uiState.value.searchResultsState)
 
         vm.onSearchQueryChange("   ")
-        assertEquals(com.example.model.SearchResultsState.Idle, vm.uiState.value.searchResultsState)
+        assertEquals(com.example.model.SearchResultsState.Loading, vm.uiState.value.searchResultsState)
 
         vm.closeSearch()
         assertFalse(vm.uiState.value.isSearchOpen)
@@ -1355,5 +1356,250 @@ class ExampleRobolectricTest {
             "https://www.instagram.com/raghav15rg?evlk=MWpleDNmNW4zZ2w3Zw==",
             com.example.ui.components.CREATOR_INSTAGRAM_URL
         )
+    }
+
+    @Test
+    fun `trending parsers rank valid series and extract movie and anime posters`() {
+        val service = com.example.data.PosterSearchService()
+        val tvmazeScheduleJson = """
+            [
+              {
+                "_embedded": {
+                  "show": {
+                    "id": 101,
+                    "name": "Solo Leveling",
+                    "type": "Animation",
+                    "language": "Japanese",
+                    "genres": ["Action", "Anime"],
+                    "premiered": "2024-01-07",
+                    "weight": 99,
+                    "rating": { "average": 8.8 },
+                    "image": { "original": "https://static.tvmaze.com/uploads/images/original_untouched/solo.jpg" }
+                  }
+                }
+              },
+              {
+                "_embedded": {
+                  "show": {
+                    "id": 303,
+                    "name": "Severance",
+                    "type": "Scripted",
+                    "language": "English",
+                    "genres": ["Drama", "Thriller"],
+                    "premiered": "2022-02-18",
+                    "weight": 98,
+                    "rating": { "average": 8.9 },
+                    "image": { "original": "http://static.tvmaze.com/uploads/images/original_untouched/sev.jpg" }
+                  }
+                }
+              }
+            ]
+        """.trimIndent()
+
+        val series = service.parseTvMazeTrendingShows(tvmazeScheduleJson, aniListAnimeSeries = emptyList())
+        assertEquals(1, series.size)
+        assertEquals("Severance", series[0].title)
+        assertEquals("https://static.tvmaze.com/uploads/images/original_untouched/sev.jpg", series[0].posterUrl)
+
+        val rssJson = """
+            {
+              "feed": {
+                "entry": [
+                  {
+                    "id": { "attributes": { "im:id": "998877" } },
+                    "im:name": { "label": "Dune: Part Two" },
+                    "im:artist": { "label": "Denis Villeneuve" },
+                    "category": { "attributes": { "label": "Sci-Fi & Fantasy" } },
+                    "im:releaseDate": { "label": "2024-03-01T00:00:00-08:00" },
+                    "summary": { "label": "Paul Atreides unites with the Fremen." },
+                    "im:image": [
+                      { "label": "http://is1-ssl.mzstatic.com/image/thumb/Video/60x90bb.jpg" },
+                      { "label": "http://is1-ssl.mzstatic.com/image/thumb/Video/170x255bb.jpg" }
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val parsed = service.parseItunesRssTopMovies(rssJson)
+        assertEquals(1, parsed.size)
+        assertEquals("https://is1-ssl.mzstatic.com/image/thumb/Video/600x900bb.jpg", parsed[0].posterUrl)
+    }
+
+    @Test
+    fun `news modal opens for card, ignores blank or secret cards, and closes cleanly`() {
+        val vm = createViewModel()
+        val blankCard = com.example.model.PosterCard(id = "blank1", title = "")
+        vm.openNewsForCard(blankCard)
+        assertFalse(vm.uiState.value.isNewsSheetOpen)
+
+        val secretResult = com.example.model.PosterSearchResult(
+            id = com.example.model.SecretCards.RAGHAV_CARD_ID,
+            title = com.example.model.SecretCards.RAGHAV_TITLE,
+            subtitle = com.example.model.SecretCards.RAGHAV_SUBTITLE,
+            posterUrl = com.example.model.SecretCards.RAGHAV_POSTER_URI,
+            category = MediaCategory.ANIME
+        )
+        vm.openNewsForSearchResult(secretResult)
+        assertFalse(vm.uiState.value.isNewsSheetOpen)
+
+        val realResult = com.example.model.PosterSearchResult(
+            id = "tvmaze_303",
+            title = "Severance",
+            subtitle = "Series • 2022",
+            posterUrl = "https://example.com/sev.jpg",
+            category = MediaCategory.SERIES
+        )
+        vm.openNewsForSearchResult(realResult)
+        assertTrue(vm.uiState.value.isNewsSheetOpen)
+        assertEquals("Severance", vm.uiState.value.newsTargetTitle)
+        assertEquals(MediaCategory.SERIES, vm.uiState.value.newsTargetCategory)
+        assertEquals(com.example.model.MediaNewsState.Loading, vm.uiState.value.mediaNewsState)
+
+        vm.closeNewsSheet()
+        assertFalse(vm.uiState.value.isNewsSheetOpen)
+        assertEquals(com.example.model.MediaNewsState.Idle, vm.uiState.value.mediaNewsState)
+    }
+
+    @Test
+    fun `news service parses tvmaze next episode and jikan news articles`() {
+        val newsService = com.example.data.MediaNewsService()
+        val tvMazeJson = """
+            {
+              "status": "Running",
+              "premiered": "2022-02-18",
+              "schedule": { "time": "21:00", "days": ["Friday"] },
+              "webChannel": { "name": "Apple TV+" },
+              "summary": "<p>Mark leads a severed team.</p>",
+              "_embedded": {
+                "nextepisode": {
+                  "season": 3,
+                  "number": 1,
+                  "name": "Cold Harbor",
+                  "airdate": "2027-01-15"
+                }
+              }
+            }
+        """.trimIndent()
+        val tvDetails = newsService.parseTvMazeShowDetails(tvMazeJson)
+        assertTrue(tvDetails != null)
+        assertEquals("Running", tvDetails!!.statusLabel)
+        assertEquals("18 Feb 2022", tvDetails.releaseDateLabel)
+        assertEquals("S3E1 \"Cold Harbor\" • 15 Jan 2027", tvDetails.nextEpisodeLabel)
+        assertEquals("Apple TV+ • Friday at 21:00", tvDetails.scheduleOrRuntimeLabel)
+
+        val jikanNewsJson = """
+            {
+              "data": [
+                {
+                  "title": "New Trailer Drops",
+                  "url": "https://myanimelist.net/news/123",
+                  "date": "2026-12-10T12:00:00+00:00",
+                  "author_username": "MALNews",
+                  "excerpt": "Key visual and cast revealed."
+                }
+              ]
+            }
+        """.trimIndent()
+        val malArticles = newsService.parseJikanAnimeNews(jikanNewsJson)
+        assertEquals(1, malArticles.size)
+        assertEquals("New Trailer Drops", malArticles[0].title)
+        assertEquals("10 Dec 2026", malArticles[0].publishedAt)
+
+        val rssXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0">
+              <channel>
+                <item>
+                  <title>Solo Leveling Season 3 Release Date Update &amp; News - AnimeNewsNetwork</title>
+                  <link>https://www.animenewsnetwork.com/news/solo-leveling-s3</link>
+                  <pubDate>Sun, 13 Dec 2026 08:30:00 GMT</pubDate>
+                  <source url="https://www.animenewsnetwork.com">AnimeNewsNetwork</source>
+                  <description>&lt;a href="https://example.com"&gt;New teaser reveals upcoming arc.&lt;/a&gt;</description>
+                </item>
+              </channel>
+            </rss>
+        """.trimIndent()
+        val rssArticles = newsService.parseGoogleNewsRss(rssXml)
+        assertEquals(1, rssArticles.size)
+        assertEquals("Solo Leveling Season 3 Release Date Update & News", rssArticles[0].title)
+        assertEquals("AnimeNewsNetwork", rssArticles[0].source)
+    }
+
+    @Test
+    fun `card back tracker seasons, episodes, rating and note persist across reload, swipe to favorite, and backup`() = kotlinx.coroutines.test.runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = com.example.data.PosterRepository(context)
+        val vm1 = createViewModel()
+        val firstWatchId = vm1.uiState.value.watching.first().id
+
+        // Save tracker details across Season 1, 2, 3
+        vm1.openCardBackEditor(vm1.uiState.value.watching.first(), isFavorite = false)
+        assertEquals(firstWatchId, vm1.uiState.value.editingBackCard?.id)
+
+        vm1.saveCardBackTracker(
+            cardId = firstWatchId,
+            isFavorite = false,
+            activeSeason = 2,
+            seasonCount = 3,
+            seasonEpisodes = mapOf(1 to 24, 2 to 7, 3 to 10),
+            rating = 9.0f,
+            oneLineNote = "Best soundtrack\nin season 2"
+        )
+        assertTrue(vm1.uiState.value.editingBackCard == null)
+
+        val updatedCard = vm1.uiState.value.watching.first()
+        assertEquals(2, updatedCard.safeActiveSeason)
+        assertEquals("Season 2", updatedCard.seasonTitle)
+        assertEquals(7, updatedCard.currentEpisode)
+        assertEquals("9", updatedCard.formattedRating)
+        assertEquals("Best soundtrack in season 2", updatedCard.oneLineNote)
+
+        // Quick +1 episode and cycle season to Season 3
+        vm1.incrementCardEpisode(firstWatchId, isFavorite = false)
+        assertEquals(8, vm1.uiState.value.watching.first().currentEpisode)
+
+        vm1.cycleCardSeason(firstWatchId, isFavorite = false)
+        assertEquals(3, vm1.uiState.value.watching.first().safeActiveSeason)
+        assertEquals(10, vm1.uiState.value.watching.first().currentEpisode)
+
+        // Swiping to Favorite preserves all tracker data
+        vm1.favoriteWatchingCard(firstWatchId)
+        val copiedFavorite = vm1.uiState.value.favorites.first()
+        assertEquals(3, copiedFavorite.safeActiveSeason)
+        assertEquals(10, copiedFavorite.currentEpisode)
+        assertEquals(8, copiedFavorite.seasonEpisodes[2])
+        assertEquals("9", copiedFavorite.formattedRating)
+        assertEquals("Best soundtrack in season 2", copiedFavorite.oneLineNote)
+
+        // Reload ViewModel verifies SharedPreferences persistence
+        viewModelStore.clear()
+        viewModelStore = ViewModelStore()
+        val vm2 = createViewModel()
+        val reloadedFav = vm2.uiState.value.favorites.first()
+        assertEquals(3, reloadedFav.safeActiveSeason)
+        assertEquals(10, reloadedFav.currentEpisode)
+        assertEquals(24, reloadedFav.seasonEpisodes[1])
+        assertEquals("9", reloadedFav.formattedRating)
+        assertEquals("Best soundtrack in season 2", reloadedFav.oneLineNote)
+
+        // Export & import ZIP backup round-trips tracker data
+        val backupFile = java.io.File(context.cacheDir, "tracker_backup.zip")
+        val uri = android.net.Uri.fromFile(backupFile)
+        val exported = repo.exportBackup(
+            destinationUri = uri,
+            favorites = vm2.uiState.value.favorites,
+            watching = vm2.uiState.value.watching,
+            settings = vm2.uiState.value.settings
+        )
+        assertTrue(exported >= 1)
+        val imported = repo.importBackup(uri)!!
+        val importedFav = imported.favorites.first()
+        assertEquals(3, importedFav.safeActiveSeason)
+        assertEquals(10, importedFav.currentEpisode)
+        assertEquals(8, importedFav.seasonEpisodes[2])
+        assertEquals("9", importedFav.formattedRating)
+        assertEquals("Best soundtrack in season 2", importedFav.oneLineNote)
     }
 }

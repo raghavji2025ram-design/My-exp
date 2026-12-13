@@ -81,6 +81,7 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
+import com.example.model.DailyPackFrequency
 import com.example.model.PosterSettings
 import com.example.model.RotationSpeed
 import com.example.model.WatchingCardSize
@@ -110,6 +111,8 @@ fun SettingsSheet(
     onGlowRotationChange: (Boolean) -> Unit,
     onSoundEffectsChange: (Boolean) -> Unit = {},
     onWatchingCardSizeChange: (WatchingCardSize) -> Unit,
+    onPackOnEveryOpenChange: (Boolean) -> Unit = {},
+    onDailyPackFrequencyChange: (DailyPackFrequency) -> Unit = {},
     onExportCards: () -> Unit,
     onImportCards: () -> Unit
 ) {
@@ -509,7 +512,56 @@ fun SettingsSheet(
                     modifier = Modifier.padding(vertical = 14.dp)
                 )
 
-                // 7. Backup & Restore (Export / Import all cards)
+                // 9. Card Pack Boxes (Every open toggle + Daily / 2-day / 3-day schedule)
+                SettingsSwitchRow(
+                    label = stringResource(
+                        if (isHinglish) R.string.settings_pack_every_open_hi else R.string.settings_pack_every_open
+                    ),
+                    checked = settings.packOnEveryOpen,
+                    testTag = "switch_pack_every_open",
+                    onCheckedChange = onPackOnEveryOpenChange
+                )
+
+                Text(
+                    text = stringResource(
+                        if (isHinglish) R.string.settings_pack_frequency_hi else R.string.settings_pack_frequency
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = sectionTheme.secondaryText,
+                    modifier = Modifier.padding(top = 10.dp, bottom = 6.dp)
+                )
+                SegmentedOptionRow(
+                    options = listOf(
+                        DailyPackFrequency.OFF to stringResource(R.string.pack_freq_off),
+                        DailyPackFrequency.EVERY_DAY to stringResource(
+                            if (isHinglish) R.string.pack_freq_daily_hi else R.string.pack_freq_daily
+                        ),
+                        DailyPackFrequency.EVERY_2_DAYS to stringResource(
+                            if (isHinglish) R.string.pack_freq_2days_hi else R.string.pack_freq_2days
+                        ),
+                        DailyPackFrequency.EVERY_3_DAYS to stringResource(
+                            if (isHinglish) R.string.pack_freq_3days_hi else R.string.pack_freq_3days
+                        )
+                    ),
+                    selected = settings.dailyPackFrequency,
+                    testTagPrefix = "daily_pack_freq",
+                    onSelect = onDailyPackFrequencyChange
+                )
+                Text(
+                    text = stringResource(
+                        if (isHinglish) R.string.settings_pack_frequency_hint_hi else R.string.settings_pack_frequency_hint
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = sectionTheme.secondaryText,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+
+                HorizontalDivider(
+                    color = sectionTheme.secondaryText.copy(alpha = 0.2f),
+                    modifier = Modifier.padding(vertical = 14.dp)
+                )
+
+                // 10. Backup & Restore (Export / Import all cards)
                 BackupRestoreSection(
                     isHinglish = isHinglish,
                     onExportCards = onExportCards,

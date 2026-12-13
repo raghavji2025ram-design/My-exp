@@ -13,7 +13,9 @@ import com.example.data.ProfileCardExporter
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
 import com.example.model.CategoryCollection
+import com.example.model.DailyPackFrequency
 import com.example.model.MediaCategory
+import com.example.model.PackReason
 import com.example.model.PosterBoxUiState
 import com.example.model.PosterCard
 import com.example.model.PosterSearchResult
@@ -25,6 +27,8 @@ import com.example.model.SecretCards
 import com.example.model.ToastData
 import com.example.model.UserProfile
 import com.example.model.WatchingCardSize
+import java.util.Calendar
+import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -57,18 +61,45 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         val loaded = repository.loadState()
         val shouldPromptFirstRegister = !loaded.userProfile.isRegistered &&
             !loaded.userProfile.hasPromptedRegister
-        _uiState.value = PosterBoxUiState(
+        val todayKey = currentLocalDayKey()
+        val packDecision = resolveStartupPackState(
             activeCategory = loaded.activeCategory,
             categories = loaded.categories,
+            settings = loaded.settings,
+            existingPacked = loaded.packedCategories,
+            existingReason = loaded.packReason,
+            lastDailyPackDay = loaded.lastDailyPackDay,
+            todayDayKey = todayKey
+        )
+        val startCategory = packDecision.recommendedActiveCategory
+        val startCollection = loaded.categories[startCategory] ?: CategoryCollection(
             favorites = loaded.favorites,
             watching = loaded.watching,
             favoritesCenterIndex = loaded.favoritesCenterIndex,
-            watchingCenterIndex = loaded.watchingCenterIndex,
+            watchingCenterIndex = loaded.watchingCenterIndex
+        )
+        _uiState.value = PosterBoxUiState(
+            activeCategory = startCategory,
+            categories = loaded.categories,
+            favorites = startCollection.favorites,
+            watching = startCollection.watching,
+            favoritesCenterIndex = startCollection.favoritesCenterIndex,
+            watchingCenterIndex = startCollection.watchingCenterIndex,
             settings = loaded.settings,
+            packedCategories = packDecision.packedCategories,
+            packReason = packDecision.packReason,
+            lastDailyPackDay = packDecision.lastDailyPackDay,
             userProfile = loaded.userProfile,
             isRegisterDialogOpen = shouldPromptFirstRegister,
             pendingRegisterAvatarPath = loaded.userProfile.avatarPath
         )
+        if (packDecision.packedCategories != loaded.packedCategories ||
+            packDecision.packReason != loaded.packReason ||
+            packDecision.lastDailyPackDay != loaded.lastDailyPackDay ||
+            startCategory != loaded.activeCategory
+        ) {
+            persistCurrentState()
+        }
         pruneUnusedFiles()
         startAutoRotateLoop()
     }
@@ -80,6 +111,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 delay(state.settings.rotationSpeed.intervalMs)
                 val latest = _uiState.value
                 val shouldRotate = latest.settings.favoritesAutoRotate &&
+                    latest.activeCategory !in latest.packedCategories &&
                     !latest.isFavoritesUserTouching &&
                     !latest.isSettingsOpen &&
                     !latest.isSearchOpen &&
@@ -409,7 +441,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     category = targetCategory,
                     collection = updatedCol,
                     resetWatchFlip = targetCol.watching.isEmpty()
-                )
+                ).copy(packedCategories = state.packedCategories - targetCategory)
             }
             showToast(getLocalizedString(R.string.toast_photo_updated, R.string.toast_photo_updated_hi))
             persistCurrentState()
@@ -895,6 +927,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     watchingCenterIndex = nextActiveCol.watchingCenterIndex,
                     isFavoritesCenterFlipped = false,
                     isWatchingCenterFlipped = false,
+                    packedCategories = state.packedCategories - targetCategory,
                     addingSearchIds = state.addingSearchIds - result.id,
                     selectedVariantTarget = if (clearVariants) null else state.selectedVariantTarget,
                     posterVariants = if (clearVariants) emptyList() else state.posterVariants,
@@ -958,6 +991,48 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         updateSettings { it.copy(watchingCardSize = size) }
     }
 
+    fun setPackOnEveryOpen(enabled: Boolean) {
+        updateSettings { it.copy(packOnEveryOpen = enabled) }
+    }
+
+    fun setDailyPackFrequency(frequency: DailyPackFrequency) {
+        updateSettings { it.copy(dailyPackFrequency = frequency) }
+    }
+
+    fun openSectionBox(category: MediaCategory) {
+        var didOpen = false
+        _uiState.update { state ->
+            if (category !in state.packedCategories) return@update state
+            didOpen = true
+            state.copy(
+                packedCategories = state.packedCategories - category,
+                isFavoritesCenterFlipped = false,
+                isWatchingCenterFlipped = false
+            )
+        }
+        if (didOpen) {
+            playShuffleIfEnabled()
+            persistCurrentState()
+        }
+    }
+
+    fun openAllBoxes() {
+        var didOpen = false
+        _uiState.update { state ->
+            if (state.packedCategories.isEmpty()) return@update state
+            didOpen = true
+            state.copy(
+                packedCategories = emptySet(),
+                isFavoritesCenterFlipped = false,
+                isWatchingCenterFlipped = false
+            )
+        }
+        if (didOpen) {
+            playShuffleIfEnabled()
+            persistCurrentState()
+        }
+    }
+
     fun exportCardsBackup(destinationUri: Uri) {
         viewModelScope.launch {
             val state = _uiState.value
@@ -997,25 +1072,50 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     totalImported = importedCategories.values.sumOf {
                         it.favorites.count { c -> !c.isPlaceholder } + it.watching.size
                     }
-                    val activeCol = importedCategories[state.activeCategory] ?: CategoryCollection()
+                    val packedAfterImport = MediaCategory.entries.filterTo(LinkedHashSet()) { cat ->
+                        collectionHasAnyCards(importedCategories[cat] ?: CategoryCollection())
+                    }
+                    val nextActiveCategory = if (
+                        state.activeCategory in packedAfterImport || packedAfterImport.isEmpty()
+                    ) {
+                        state.activeCategory
+                    } else {
+                        packedAfterImport.first()
+                    }
+                    val activeCol = importedCategories[nextActiveCategory] ?: CategoryCollection()
                     state.copy(
+                        activeCategory = nextActiveCategory,
                         categories = importedCategories,
                         favorites = activeCol.favorites,
                         watching = activeCol.watching,
                         favoritesCenterIndex = 0,
                         watchingCenterIndex = 0,
                         isFavoritesCenterFlipped = false,
-                        isWatchingCenterFlipped = false
+                        isWatchingCenterFlipped = false,
+                        packedCategories = packedAfterImport,
+                        packReason = PackReason.IMPORTED,
+                        isSettingsOpen = false
                     ).withRecomputedAddedIds()
                 } else {
                     totalImported = imported.favorites.size + imported.watching.size
-                    state.withActiveCollectionUpdated(
+                    val updated = state.withActiveCollectionUpdated(
                         favorites = imported.favorites,
                         watching = imported.watching,
                         favoritesCenterIndex = 0,
                         watchingCenterIndex = 0,
                         isFavoritesCenterFlipped = false,
                         isWatchingCenterFlipped = false
+                    )
+                    val shouldPackCurrent = imported.favorites.any { !it.isPlaceholder } ||
+                        imported.watching.isNotEmpty()
+                    updated.copy(
+                        packedCategories = if (shouldPackCurrent) {
+                            state.packedCategories + state.activeCategory
+                        } else {
+                            state.packedCategories
+                        },
+                        packReason = if (shouldPackCurrent) PackReason.IMPORTED else state.packReason,
+                        isSettingsOpen = false
                     )
                 }
             }
@@ -1163,7 +1263,10 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     activeCategory = state.activeCategory,
                     categories = syncedCategories,
                     settings = state.settings,
-                    userProfile = state.userProfile
+                    userProfile = state.userProfile,
+                    packedCategories = state.packedCategories,
+                    packReason = state.packReason,
+                    lastDailyPackDay = state.lastDailyPackDay
                 )
             }
         }
@@ -1177,7 +1280,10 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             activeCategory = state.activeCategory,
             categories = syncedCategories,
             settings = state.settings,
-            userProfile = state.userProfile
+            userProfile = state.userProfile,
+            packedCategories = state.packedCategories,
+            packReason = state.packReason,
+            lastDailyPackDay = state.lastDailyPackDay
         )
     }
 
@@ -1269,4 +1375,145 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     companion object {
         private val YEAR_REGEX = Regex("\\b(19|20)\\d{2}\\b")
     }
+}
+
+internal data class StartupPackDecision(
+    val packedCategories: Set<MediaCategory>,
+    val packReason: PackReason,
+    val lastDailyPackDay: Long,
+    val recommendedActiveCategory: MediaCategory
+)
+
+internal fun currentLocalDayKey(nowMillis: Long = System.currentTimeMillis()): Long {
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = nowMillis
+    val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+    utcCal.clear()
+    utcCal.set(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
+    return utcCal.timeInMillis / 86_400_000L
+}
+
+internal fun collectionHasRealCards(col: CategoryCollection): Boolean {
+    return col.favorites.any { !it.isPlaceholder } ||
+        col.watching.any {
+            !it.isPlaceholder && (it.frontPath != null || it.backPath != null || it.title.isNotBlank())
+        }
+}
+
+internal fun collectionHasAnyCards(col: CategoryCollection): Boolean {
+    return col.favorites.any { !it.isPlaceholder } || col.watching.isNotEmpty()
+}
+
+internal fun packableCategories(categories: Map<MediaCategory, CategoryCollection>): Set<MediaCategory> {
+    val realSections = MediaCategory.entries.filterTo(LinkedHashSet()) { cat ->
+        collectionHasRealCards(categories[cat] ?: CategoryCollection())
+    }
+    if (realSections.isNotEmpty()) return realSections
+    return MediaCategory.entries.filterTo(LinkedHashSet()) { cat ->
+        collectionHasAnyCards(categories[cat] ?: CategoryCollection())
+    }
+}
+
+internal fun resolveStartupPackState(
+    activeCategory: MediaCategory,
+    categories: Map<MediaCategory, CategoryCollection>,
+    settings: PosterSettings,
+    existingPacked: Set<MediaCategory>,
+    existingReason: PackReason,
+    lastDailyPackDay: Long,
+    todayDayKey: Long
+): StartupPackDecision {
+    val validExisting = existingPacked.filterTo(LinkedHashSet()) { cat ->
+        collectionHasAnyCards(categories[cat] ?: CategoryCollection())
+    }
+    val hasAnyReal = MediaCategory.entries.any { cat ->
+        collectionHasRealCards(categories[cat] ?: CategoryCollection())
+    }
+
+    if (settings.packOnEveryOpen) {
+        val toPack = packableCategories(categories)
+        val nextActive = if (activeCategory in toPack || toPack.isEmpty()) {
+            activeCategory
+        } else {
+            toPack.first()
+        }
+        return StartupPackDecision(
+            packedCategories = toPack,
+            packReason = PackReason.EVERY_OPEN,
+            lastDailyPackDay = if (lastDailyPackDay < 0L) todayDayKey else lastDailyPackDay,
+            recommendedActiveCategory = nextActive
+        )
+    }
+
+    val freqDays = settings.dailyPackFrequency.days
+    if (freqDays > 0) {
+        if (lastDailyPackDay < 0L) {
+            if (!hasAnyReal) {
+                val nextActive = if (activeCategory in validExisting || validExisting.isEmpty()) {
+                    activeCategory
+                } else {
+                    validExisting.first()
+                }
+                return StartupPackDecision(
+                    packedCategories = validExisting,
+                    packReason = existingReason,
+                    lastDailyPackDay = todayDayKey,
+                    recommendedActiveCategory = nextActive
+                )
+            }
+            val toPack = validExisting + packableCategories(categories)
+            val nextActive = if (activeCategory in toPack || toPack.isEmpty()) {
+                activeCategory
+            } else {
+                toPack.first()
+            }
+            return StartupPackDecision(
+                packedCategories = toPack,
+                packReason = PackReason.DAILY_PACK,
+                lastDailyPackDay = todayDayKey,
+                recommendedActiveCategory = nextActive
+            )
+        }
+
+        val elapsed = todayDayKey - lastDailyPackDay
+        if (elapsed >= freqDays) {
+            if (!hasAnyReal) {
+                val nextActive = if (activeCategory in validExisting || validExisting.isEmpty()) {
+                    activeCategory
+                } else {
+                    validExisting.first()
+                }
+                return StartupPackDecision(
+                    packedCategories = validExisting,
+                    packReason = existingReason,
+                    lastDailyPackDay = todayDayKey,
+                    recommendedActiveCategory = nextActive
+                )
+            }
+            val toPack = validExisting + packableCategories(categories)
+            val nextActive = if (activeCategory in toPack || toPack.isEmpty()) {
+                activeCategory
+            } else {
+                toPack.first()
+            }
+            return StartupPackDecision(
+                packedCategories = toPack,
+                packReason = PackReason.DAILY_PACK,
+                lastDailyPackDay = todayDayKey,
+                recommendedActiveCategory = nextActive
+            )
+        }
+    }
+
+    val nextActive = if (activeCategory in validExisting || validExisting.isEmpty()) {
+        activeCategory
+    } else {
+        validExisting.first()
+    }
+    return StartupPackDecision(
+        packedCategories = validExisting,
+        packReason = existingReason,
+        lastDailyPackDay = lastDailyPackDay,
+        recommendedActiveCategory = nextActive
+    )
 }

@@ -219,4 +219,36 @@
     <string name="settings_about_instagram_follow">Follow on Instagram</string>
     <string name="settings_about_instagram_handle">\@raghav15rg</string>
     <string name="cd_instagram_follow">Follow Raghav on Instagram</string>
+
+    <!-- Card Pack Box & Auto-Pack Settings -->
+    <string name="settings_pack_every_open">Pack cards in box on every open</string>
+    <string name="settings_pack_every_open_hi">Har app open par cards dabbe me pack hon</string>
+    <string name="settings_pack_frequency">Auto pack schedule</string>
+    <string name="settings_pack_frequency_hi">Kitne din me cards pack hon</string>
+    <string name="settings_pack_frequency_hint">Packs once on open after the chosen days (unless Every Open is ON).</string>
+    <string name="settings_pack_frequency_hint_hi">Chune hue din ke hisab se din me ek baar app kholte hi dabba pack aayega.</string>
+    <string name="pack_freq_off">Off</string>
+    <string name="pack_freq_daily">Every Day</string>
+    <string name="pack_freq_daily_hi">Roz</string>
+    <string name="pack_freq_2days">2 Days</string>
+    <string name="pack_freq_2days_hi">2 Din</string>
+    <string name="pack_freq_3days">3 Days</string>
+    <string name="pack_freq_3days_hi">3 Din</string>
+
+    <string name="pack_badge_imported">IMPORTED PACK</string>
+    <string name="pack_badge_imported_hi">IMPORT KIYA DABBA</string>
+    <string name="pack_badge_daily">DAILY PACK</string>
+    <string name="pack_badge_daily_hi">AAJ KA DABBA</string>
+    <string name="pack_badge_every_open">CARD BOX</string>
+    <string name="pack_badge_every_open_hi">CARDS DABBA</string>
+    <string name="pack_box_title_format">%1$s Box</string>
+    <string name="pack_box_title_format_hi">%1$s Ka Dabba</string>
+    <string name="pack_box_total_cards">%1$d Cards Packed</string>
+    <string name="pack_box_total_cards_hi">%1$d Cards Pack Hain</string>
+    <string name="pack_box_breakdown">%1$d Favorites • %2$d Experience</string>
+    <string name="pack_box_open_cta">Tap or Swipe Up to Open</string>
+    <string name="pack_box_open_cta_hi">Kholne ke liye Tap ya Swipe Up karo</string>
+    <string name="pack_box_open_all">Open All (%1$d)</string>
+    <string name="pack_box_open_all_hi">Sab Dabbe Kholo (%1$d)</string>
+    <string name="cd_open_section_box">Open %1$s card box</string>
 </resources>

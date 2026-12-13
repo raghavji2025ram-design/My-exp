@@ -13,7 +13,9 @@ import android.provider.OpenableColumns
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
 import com.example.model.CategoryCollection
+import com.example.model.DailyPackFrequency
 import com.example.model.MediaCategory
+import com.example.model.PackReason
 import com.example.model.PosterCard
 import com.example.model.PosterSettings
 import com.example.model.RotationSpeed
@@ -59,7 +61,10 @@ class PosterRepository(private val context: Context) {
         val favoritesCenterIndex: Int,
         val watchingCenterIndex: Int,
         val settings: PosterSettings,
-        val userProfile: UserProfile = UserProfile()
+        val userProfile: UserProfile = UserProfile(),
+        val packedCategories: Set<MediaCategory> = emptySet(),
+        val packReason: PackReason = PackReason.DAILY_PACK,
+        val lastDailyPackDay: Long = -1L
     )
 
     fun loadState(): PersistedState {
@@ -109,6 +114,11 @@ class PosterRepository(private val context: Context) {
 
                 val activeCollection = categoryMap[activeCategory] ?: defaultCategoryCollection()
                 val userProfile = parseUserProfile(root.optJSONObject("userProfile"))
+                val packedCategories = parseCategorySet(root.optJSONArray("packedCategories"))
+                val packReason = runCatching {
+                    PackReason.valueOf(root.optString("packReason", PackReason.DAILY_PACK.name))
+                }.getOrDefault(PackReason.DAILY_PACK)
+                val lastDailyPackDay = root.optLong("lastDailyPackDay", -1L)
                 PersistedState(
                     activeCategory = activeCategory,
                     categories = categoryMap,
@@ -117,7 +127,10 @@ class PosterRepository(private val context: Context) {
                     favoritesCenterIndex = activeCollection.favoritesCenterIndex,
                     watchingCenterIndex = activeCollection.watchingCenterIndex,
                     settings = settings,
-                    userProfile = userProfile
+                    userProfile = userProfile,
+                    packedCategories = packedCategories,
+                    packReason = packReason,
+                    lastDailyPackDay = lastDailyPackDay
                 )
             }
         } catch (_: Exception) {
@@ -129,7 +142,10 @@ class PosterRepository(private val context: Context) {
         activeCategory: MediaCategory,
         categories: Map<MediaCategory, CategoryCollection>,
         settings: PosterSettings,
-        userProfile: UserProfile = UserProfile()
+        userProfile: UserProfile = UserProfile(),
+        packedCategories: Set<MediaCategory> = emptySet(),
+        packReason: PackReason = PackReason.DAILY_PACK,
+        lastDailyPackDay: Long = -1L
     ) {
         try {
             val activeCollection = categories[activeCategory] ?: CategoryCollection()
@@ -138,6 +154,9 @@ class PosterRepository(private val context: Context) {
                     val col = categories[category] ?: defaultCategoryCollection()
                     put(category.name, serializeCategoryCollection(col))
                 }
+            }
+            val packedArray = JSONArray().apply {
+                packedCategories.forEach { put(it.name) }
             }
             val root = JSONObject().apply {
                 put("activeCategory", activeCategory.name)
@@ -148,6 +167,9 @@ class PosterRepository(private val context: Context) {
                 put("watchingCenterIndex", activeCollection.watchingCenterIndex)
                 put("settings", serializeSettings(settings))
                 put("userProfile", serializeUserProfile(userProfile))
+                put("packedCategories", packedArray)
+                put("packReason", packReason.name)
+                put("lastDailyPackDay", lastDailyPackDay)
             }
             prefs.edit().putString(KEY_STATE, root.toString()).apply()
         } catch (_: Exception) {
@@ -751,6 +773,16 @@ class PosterRepository(private val context: Context) {
         return array
     }
 
+    private fun parseCategorySet(array: JSONArray?): Set<MediaCategory> {
+        if (array == null) return emptySet()
+        val set = LinkedHashSet<MediaCategory>()
+        for (i in 0 until array.length()) {
+            val name = array.optString(i)
+            runCatching { MediaCategory.valueOf(name) }.getOrNull()?.let(set::add)
+        }
+        return set
+    }
+
     private fun parseSettings(obj: JSONObject?): PosterSettings {
         if (obj == null) return PosterSettings()
         val language = runCatching {
@@ -765,6 +797,9 @@ class PosterRepository(private val context: Context) {
         val size = runCatching {
             WatchingCardSize.valueOf(obj.optString("watchingCardSize", WatchingCardSize.MEDIUM.name))
         }.getOrDefault(WatchingCardSize.MEDIUM)
+        val packFreq = runCatching {
+            DailyPackFrequency.valueOf(obj.optString("dailyPackFrequency", DailyPackFrequency.EVERY_DAY.name))
+        }.getOrDefault(DailyPackFrequency.EVERY_DAY)
         return PosterSettings(
             language = language,
             themeMode = themeMode,
@@ -773,7 +808,9 @@ class PosterRepository(private val context: Context) {
             sideCardsBlur = obj.optBoolean("sideCardsBlur", true),
             glowRotation = obj.optBoolean("glowRotation", true),
             soundEffects = obj.optBoolean("soundEffects", true),
-            watchingCardSize = size
+            watchingCardSize = size,
+            packOnEveryOpen = obj.optBoolean("packOnEveryOpen", false),
+            dailyPackFrequency = packFreq
         )
     }
 
@@ -787,6 +824,8 @@ class PosterRepository(private val context: Context) {
             put("glowRotation", settings.glowRotation)
             put("soundEffects", settings.soundEffects)
             put("watchingCardSize", settings.watchingCardSize.name)
+            put("packOnEveryOpen", settings.packOnEveryOpen)
+            put("dailyPackFrequency", settings.dailyPackFrequency.name)
         }
     }
 

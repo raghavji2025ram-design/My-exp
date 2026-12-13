@@ -119,6 +119,7 @@ import com.example.ui.components.CarouselStyle
 import com.example.ui.components.PosterSearchSheet
 import com.example.ui.components.ProfileCardModal
 import com.example.ui.components.RegisterProfileModal
+import com.example.ui.components.SectionCardBox
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.SwipeToFavorite
 import com.example.ui.theme.CrispText
@@ -263,6 +264,7 @@ fun PosterBoxScreen(
                 PosterBoxHeader(
                     activeCategory = uiState.activeCategory,
                     isMenuOpen = uiState.isCategoryMenuOpen,
+                    packedCategories = uiState.packedCategories,
                     userProfile = uiState.userProfile,
                     reducedMotion = reducedMotion,
                     onHeaderPointerDown = { pointerId -> lastHeaderPointerDownId = pointerId },
@@ -274,6 +276,23 @@ fun PosterBoxScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
+            val isActiveCategoryPacked = uiState.activeCategory in uiState.packedCategories
+            if (isActiveCategoryPacked) {
+                SectionCardBox(
+                    activeCategory = uiState.activeCategory,
+                    categories = uiState.categories,
+                    packedCategories = uiState.packedCategories,
+                    packReason = uiState.packReason,
+                    isHinglish = isHinglish,
+                    reducedMotion = reducedMotion,
+                    onSelectCategory = viewModel::selectCategory,
+                    onOpenBox = viewModel::openSectionBox,
+                    onOpenAllBoxes = viewModel::openAllBoxes,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(2.06f)
+                )
+            } else {
             // 2. FAVORITES SECTION (slightly larger)
             val centerFavorite = uiState.favorites.getOrNull(uiState.favoritesCenterIndex)
             Column(
@@ -518,6 +537,8 @@ fun PosterBoxScreen(
                 }
             }
 
+            }
+
             Spacer(modifier = Modifier.height(10.dp))
 
             // 4. BOTTOM PILL BAR (always visible)
@@ -527,7 +548,7 @@ fun PosterBoxScreen(
                     .zIndex(2f)
             ) {
                 BottomPillBar(
-                    hasWatchingCards = uiState.watching.isNotEmpty(),
+                    hasWatchingCards = uiState.watching.isNotEmpty() && !isActiveCategoryPacked,
                     reducedMotion = reducedMotion,
                     onRemoveHold = viewModel::removeCenterWatchingCard,
                     onRemoveShortTap = viewModel::showHoldToRemoveHint,
@@ -560,6 +581,8 @@ fun PosterBoxScreen(
             onGlowRotationChange = viewModel::setGlowRotation,
             onSoundEffectsChange = viewModel::setSoundEffects,
             onWatchingCardSizeChange = viewModel::setWatchingCardSize,
+            onPackOnEveryOpenChange = viewModel::setPackOnEveryOpen,
+            onDailyPackFrequencyChange = viewModel::setDailyPackFrequency,
             onExportCards = {
                 val timestamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                 exportBackupLauncher.launch("my_exp_backup_$timestamp.zip")
@@ -661,6 +684,7 @@ fun PosterBoxScreen(
 private fun PosterBoxHeader(
     activeCategory: MediaCategory,
     isMenuOpen: Boolean,
+    packedCategories: Set<MediaCategory>,
     userProfile: UserProfile,
     reducedMotion: Boolean,
     onHeaderPointerDown: (PointerId) -> Unit,
@@ -773,6 +797,7 @@ private fun PosterBoxHeader(
                     CategoryOptionButton(
                         label = stringResource(R.string.category_anime),
                         isSelected = activeCategory == MediaCategory.ANIME,
+                        hasPackedBox = MediaCategory.ANIME in packedCategories,
                         enabled = isMenuOpen,
                         testTag = "category_button_anime",
                         modifier = Modifier.weight(1f),
@@ -781,6 +806,7 @@ private fun PosterBoxHeader(
                     CategoryOptionButton(
                         label = stringResource(R.string.category_series),
                         isSelected = activeCategory == MediaCategory.SERIES,
+                        hasPackedBox = MediaCategory.SERIES in packedCategories,
                         enabled = isMenuOpen,
                         testTag = "category_button_series",
                         modifier = Modifier.weight(1f),
@@ -789,6 +815,7 @@ private fun PosterBoxHeader(
                     CategoryOptionButton(
                         label = stringResource(R.string.category_movie),
                         isSelected = activeCategory == MediaCategory.MOVIE,
+                        hasPackedBox = MediaCategory.MOVIE in packedCategories,
                         enabled = isMenuOpen,
                         testTag = "category_button_movie",
                         modifier = Modifier.weight(1f),
@@ -797,6 +824,7 @@ private fun PosterBoxHeader(
                     CategoryOptionButton(
                         label = stringResource(R.string.category_animated),
                         isSelected = activeCategory == MediaCategory.ANIMATED,
+                        hasPackedBox = MediaCategory.ANIMATED in packedCategories,
                         enabled = isMenuOpen,
                         testTag = "category_button_animated",
                         modifier = Modifier.weight(1.34f),
@@ -894,6 +922,7 @@ private fun TopRightProfileLogo(
 private fun CategoryOptionButton(
     label: String,
     isSelected: Boolean,
+    hasPackedBox: Boolean,
     enabled: Boolean,
     testTag: String,
     modifier: Modifier = Modifier,
@@ -946,17 +975,30 @@ private fun CategoryOptionButton(
                 .padding(horizontal = 3.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = textColor,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                if (hasPackedBox) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) sectionTheme.onAccentFill else sectionTheme.accentTint)
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = textColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

@@ -47,6 +47,19 @@ enum class AppThemeMode {
     LIGHT
 }
 
+enum class DailyPackFrequency(val days: Int) {
+    OFF(0),
+    EVERY_DAY(1),
+    EVERY_2_DAYS(2),
+    EVERY_3_DAYS(3)
+}
+
+enum class PackReason {
+    EVERY_OPEN,
+    DAILY_PACK,
+    IMPORTED
+}
+
 data class PosterSettings(
     val language: AppLanguage = AppLanguage.ENGLISH,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
@@ -55,7 +68,9 @@ data class PosterSettings(
     val sideCardsBlur: Boolean = true,
     val glowRotation: Boolean = true,
     val soundEffects: Boolean = true,
-    val watchingCardSize: WatchingCardSize = WatchingCardSize.MEDIUM
+    val watchingCardSize: WatchingCardSize = WatchingCardSize.MEDIUM,
+    val packOnEveryOpen: Boolean = false,
+    val dailyPackFrequency: DailyPackFrequency = DailyPackFrequency.EVERY_DAY
 )
 
 data class ToastData(
@@ -170,6 +185,9 @@ data class PosterBoxUiState(
     val isFavoritesUserTouching: Boolean = false,
     val settings: PosterSettings = PosterSettings(),
     val isSettingsOpen: Boolean = false,
+    val packedCategories: Set<MediaCategory> = emptySet(),
+    val packReason: PackReason = PackReason.DAILY_PACK,
+    val lastDailyPackDay: Long = -1L,
     val userProfile: UserProfile = UserProfile(),
     val isRegisterDialogOpen: Boolean = false,
     val isProfileCardOpen: Boolean = false,

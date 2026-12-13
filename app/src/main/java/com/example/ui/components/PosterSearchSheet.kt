@@ -108,6 +108,7 @@ import com.example.model.MediaCategory
 import com.example.model.PosterSearchResult
 import com.example.model.PosterVariant
 import com.example.model.SearchResultsState
+import com.example.model.SecretCards
 import com.example.ui.theme.CrispText
 import com.example.ui.theme.GlassPanel
 import com.example.ui.theme.LocalSectionTheme
@@ -768,18 +769,30 @@ private fun SearchPosterCard(
         label = "search_hold_scale"
     )
 
-    val cardOutlineBrush = remember(sectionTheme, isAdded, isHolding) {
-        val outlineAlpha = if (isAdded || isHolding) {
+    val isSecretCard = result.id == SecretCards.RAGHAV_CARD_ID ||
+        result.posterUrl == SecretCards.RAGHAV_POSTER_URI
+
+    val cardOutlineBrush = remember(sectionTheme, isAdded, isHolding, isSecretCard) {
+        val outlineAlpha = if (isAdded || isHolding || isSecretCard) {
             sectionTheme.cardOutlineCenterAlpha
         } else {
             sectionTheme.cardOutlineSideAlpha
         }
-        Brush.linearGradient(
-            colors = listOf(
-                sectionTheme.cardOutlineSecondary.copy(alpha = outlineAlpha),
-                sectionTheme.cardOutline.copy(alpha = outlineAlpha)
+        if (isSecretCard) {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFF6D365).copy(alpha = outlineAlpha),
+                    Color(0xFFD49724).copy(alpha = outlineAlpha)
+                )
             )
-        )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    sectionTheme.cardOutlineSecondary.copy(alpha = outlineAlpha),
+                    sectionTheme.cardOutline.copy(alpha = outlineAlpha)
+                )
+            )
+        }
     }
     val bottomScrimBrush = remember {
         Brush.verticalGradient(
@@ -830,20 +843,30 @@ private fun SearchPosterCard(
             .testTag(testTag)
     ) {
         val cardWidth = maxWidth
-        val context = androidx.compose.ui.platform.LocalContext.current
-        val posterRequest = remember(result.posterUrl, context) {
-            coil.request.ImageRequest.Builder(context)
-                .data(result.posterUrl)
-                .crossfade(120)
-                .build()
-        }
+        if (isSecretCard) {
+            RawGifMedia(
+                resId = R.raw.secret_raghav_card,
+                reducedMotion = reducedMotion,
+                maxDecodeHeightPx = 640,
+                backgroundColor = Color(0xFF1A1205),
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val posterRequest = remember(result.posterUrl, context) {
+                coil.request.ImageRequest.Builder(context)
+                    .data(result.posterUrl)
+                    .crossfade(120)
+                    .build()
+            }
 
-        AsyncImage(
-            model = posterRequest,
-            contentDescription = result.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+            AsyncImage(
+                model = posterRequest,
+                contentDescription = result.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // Dark bottom scrim so title + swipe-to-watching pill stay crisp over bright artwork
         Box(
@@ -852,14 +875,15 @@ private fun SearchPosterCard(
                 .background(bottomScrimBrush)
         )
 
-        // Subtle Variants pill badge in top-right corner
+        // Subtle Variants/Secret pill badge in top-right corner
+        val badgeColor = if (isSecretCard) Color(0xFFF6D365) else sectionTheme.accentTint
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(7.dp)
                 .clip(CircleShape)
                 .background(ObsidianBackground.copy(alpha = 0.84f))
-                .border(0.9.dp, sectionTheme.accentTint.copy(alpha = 0.65f), CircleShape)
+                .border(0.9.dp, badgeColor.copy(alpha = 0.72f), CircleShape)
                 .clickable(onClick = latestOnOpenVariants)
                 .padding(horizontal = 8.dp, vertical = 4.dp)
                 .testTag("${testTag}_variants_badge"),
@@ -869,18 +893,22 @@ private fun SearchPosterCard(
             Icon(
                 painter = painterResource(R.drawable.ic_photo),
                 contentDescription = stringResource(R.string.cd_open_variants),
-                tint = sectionTheme.accentTint,
+                tint = badgeColor,
                 modifier = Modifier.size(12.dp)
             )
             Text(
                 text = stringResource(
-                    if (isHinglish) R.string.variants_chip_label_hi else R.string.variants_chip_label
+                    when {
+                        isSecretCard -> R.string.secret_card_badge
+                        isHinglish -> R.string.variants_chip_label_hi
+                        else -> R.string.variants_chip_label
+                    }
                 ),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold
                 ),
-                color = CrispText,
+                color = if (isSecretCard) badgeColor else CrispText,
                 maxLines = 1
             )
         }

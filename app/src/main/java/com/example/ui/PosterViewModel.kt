@@ -21,6 +21,7 @@ import com.example.model.PosterSettings
 import com.example.model.PosterVariant
 import com.example.model.RotationSpeed
 import com.example.model.SearchResultsState
+import com.example.model.SecretCards
 import com.example.model.ToastData
 import com.example.model.UserProfile
 import com.example.model.WatchingCardSize
@@ -400,7 +401,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     updated[safeIdx] = if (updateBack) {
                         target.copy(title = nextTitle, backPath = savedPath)
                     } else {
-                        target.copy(title = nextTitle, frontPath = savedPath)
+                        target.copy(title = nextTitle, frontPath = savedPath, sourceResultId = null)
                     }
                     targetCol.copy(watching = updated)
                 }
@@ -665,7 +666,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             }
             return
         }
-        triggerSearch(query = trimmed, category = _uiState.value.searchCategory, debounceMs = 260L)
+        val debounceMs = if (trimmed.equals(SecretCards.RAGHAV_TRIGGER, ignoreCase = true)) 0L else 260L
+        triggerSearch(query = trimmed, category = _uiState.value.searchCategory, debounceMs = debounceMs)
     }
 
     fun submitSearch() {
@@ -724,6 +726,22 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
     fun openPosterVariants(result: PosterSearchResult) {
         variantsJob?.cancel()
+        if (result.id == SecretCards.RAGHAV_CARD_ID || result.posterUrl == SecretCards.RAGHAV_POSTER_URI) {
+            val secretVariant = PosterVariant(
+                id = SecretCards.RAGHAV_CARD_ID,
+                label = SecretCards.RAGHAV_TITLE,
+                posterUrl = SecretCards.RAGHAV_POSTER_URI
+            )
+            _uiState.update {
+                it.copy(
+                    selectedVariantTarget = result,
+                    posterVariants = listOf(secretVariant),
+                    selectedPosterVariantUrl = SecretCards.RAGHAV_POSTER_URI,
+                    isLoadingPosterVariants = false
+                )
+            }
+            return
+        }
         val initialVariant = PosterVariant(
             id = "default",
             label = "Default",
@@ -815,7 +833,11 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
         _uiState.update { it.copy(addingSearchIds = it.addingSearchIds + result.id) }
         viewModelScope.launch {
-            val savedPath = repository.saveResizedImageFromUrl(result.posterUrl, "card")
+            val savedPath = if (result.posterUrl == SecretCards.RAGHAV_POSTER_URI) {
+                repository.saveRawResourceSnapshot(R.raw.secret_raghav_card, "secret_card")
+            } else {
+                repository.saveResizedImageFromUrl(result.posterUrl, "card")
+            }
             if (savedPath == null) {
                 _uiState.update { it.copy(addingSearchIds = it.addingSearchIds - result.id) }
                 showToast(

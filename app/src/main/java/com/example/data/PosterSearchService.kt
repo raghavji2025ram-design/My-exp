@@ -3,6 +3,7 @@ package com.example.data
 import com.example.model.MediaCategory
 import com.example.model.PosterSearchResult
 import com.example.model.PosterVariant
+import com.example.model.SecretCards
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -89,6 +90,19 @@ class PosterSearchService {
     ): Result<List<PosterSearchResult>> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
+        if (trimmed.equals(SecretCards.RAGHAV_TRIGGER, ignoreCase = true)) {
+            return@withContext Result.success(
+                listOf(
+                    PosterSearchResult(
+                        id = SecretCards.RAGHAV_CARD_ID,
+                        title = SecretCards.RAGHAV_TITLE,
+                        subtitle = SecretCards.RAGHAV_SUBTITLE,
+                        posterUrl = SecretCards.RAGHAV_POSTER_URI,
+                        category = category
+                    )
+                )
+            )
+        }
 
         val cacheKey = "${category.name}|${trimmed.lowercase()}"
         val now = System.currentTimeMillis()

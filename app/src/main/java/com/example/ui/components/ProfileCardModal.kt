@@ -1,11 +1,5 @@
 package com.example.ui.components
 
-import android.graphics.BitmapFactory
-import android.graphics.ImageDecoder
-import android.graphics.drawable.AnimatedImageDrawable
-import android.graphics.drawable.Drawable
-import android.os.Build
-import android.widget.ImageView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -18,7 +12,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,13 +55,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -78,7 +69,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -96,13 +86,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.model.FavoriteBannerOption
 import com.example.model.MediaCategory
+import com.example.model.SecretCards
 import com.example.model.UserProfile
 import com.example.ui.theme.CrispText
 import com.example.ui.theme.GlassPanel
@@ -110,10 +100,8 @@ import com.example.ui.theme.LocalSectionTheme
 import com.example.ui.theme.ObsidianBackground
 import java.io.File
 import kotlin.math.abs
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private val ProfileCardOuterShape = RoundedCornerShape(28.dp)
 private val ProfileBannerShape = RoundedCornerShape(20.dp)
@@ -145,6 +133,11 @@ fun ProfileCardModal(
     }
 
     val sectionTheme = LocalSectionTheme.current
+    val resolvedBannerIsSecret = remember(userProfile.bannerCardId, favoriteBannerOptions) {
+        userProfile.bannerCardId?.let { id ->
+            favoriteBannerOptions.firstOrNull { it.card.id == id }?.card?.sourceResultId == SecretCards.RAGHAV_CARD_ID
+        } == true
+    }
     val resolvedBannerPath = remember(userProfile.bannerCardId, userProfile.bannerImagePath, favoriteBannerOptions) {
         val fromFavorites = userProfile.bannerCardId?.let { id ->
             favoriteBannerOptions.firstOrNull { it.card.id == id }?.imagePath
@@ -212,6 +205,7 @@ fun ProfileCardModal(
                         selectedCardId = userProfile.bannerCardId,
                         hasActiveBanner = resolvedBannerPath != null,
                         isHinglish = isHinglish,
+                        reducedMotion = reducedMotion,
                         onSelectOption = { option ->
                             onSelectBanner(option.card.id, option.imagePath)
                             isBannerPickerOpen = false
@@ -227,6 +221,7 @@ fun ProfileCardModal(
                         isOpen = isOpen,
                         userProfile = userProfile,
                         resolvedBannerPath = resolvedBannerPath,
+                        resolvedBannerIsSecret = resolvedBannerIsSecret,
                         totalCardsCount = totalCardsCount,
                         isSavingCard = isSavingCard,
                         isHinglish = isHinglish,
@@ -247,6 +242,7 @@ private fun ProfileCardMainContent(
     isOpen: Boolean,
     userProfile: UserProfile,
     resolvedBannerPath: String?,
+    resolvedBannerIsSecret: Boolean,
     totalCardsCount: Int,
     isSavingCard: Boolean,
     isHinglish: Boolean,
@@ -280,18 +276,28 @@ private fun ProfileCardMainContent(
                 contentAlignment = Alignment.Center
             ) {
                 if (resolvedBannerPath != null) {
-                    val bannerRequest = remember(resolvedBannerPath, context) {
-                        ImageRequest.Builder(context)
-                            .data(File(resolvedBannerPath))
-                            .crossfade(false)
-                            .build()
+                    if (resolvedBannerIsSecret) {
+                        RawGifMedia(
+                            resId = R.raw.secret_raghav_card,
+                            reducedMotion = reducedMotion,
+                            maxDecodeHeightPx = 640,
+                            backgroundColor = Color(0xFF1A1205),
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        val bannerRequest = remember(resolvedBannerPath, context) {
+                            ImageRequest.Builder(context)
+                                .data(File(resolvedBannerPath))
+                                .crossfade(false)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = bannerRequest,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
-                    AsyncImage(
-                        model = bannerRequest,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
                     // Subtle bottom scrim so overlapping avatar rim stays crisp
                     Box(
                         modifier = Modifier
@@ -577,6 +583,7 @@ private fun FavoriteBannerPickerContent(
     selectedCardId: String?,
     hasActiveBanner: Boolean,
     isHinglish: Boolean,
+    reducedMotion: Boolean,
     onSelectOption: (FavoriteBannerOption) -> Unit,
     onClearBanner: () -> Unit,
     onClose: () -> Unit
@@ -721,18 +728,28 @@ private fun FavoriteBannerPickerContent(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(ObsidianBackground)
                         ) {
-                            val req = remember(option.imagePath, context) {
-                                ImageRequest.Builder(context)
-                                    .data(File(option.imagePath))
-                                    .crossfade(false)
-                                    .build()
+                            if (option.card.sourceResultId == SecretCards.RAGHAV_CARD_ID) {
+                                RawGifMedia(
+                                    resId = R.raw.secret_raghav_card,
+                                    reducedMotion = reducedMotion,
+                                    maxDecodeHeightPx = 360,
+                                    backgroundColor = Color(0xFF1A1205),
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                val req = remember(option.imagePath, context) {
+                                    ImageRequest.Builder(context)
+                                        .data(File(option.imagePath))
+                                        .crossfade(false)
+                                        .build()
+                                }
+                                AsyncImage(
+                                    model = req,
+                                    contentDescription = option.card.title.ifBlank { categoryLabel },
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
-                            AsyncImage(
-                                model = req,
-                                contentDescription = option.card.title.ifBlank { categoryLabel },
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
                             if (isSelected) {
                                 Box(
                                     modifier = Modifier
@@ -777,77 +794,13 @@ private fun DefaultBannerGif(
     reducedMotion: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        val decodedDrawable by produceState<Drawable?>(initialValue = null, context) {
-            value = withContext(Dispatchers.IO) {
-                runCatching {
-                    val source = ImageDecoder.createSource(context.resources, R.raw.default_profile_banner)
-                    ImageDecoder.decodeDrawable(source)
-                }.getOrNull()
-            }
-        }
-        val activeDrawable = decodedDrawable
-        if (activeDrawable != null) {
-            DisposableEffect(activeDrawable, reducedMotion) {
-                val anim = activeDrawable as? AnimatedImageDrawable
-                if (anim != null) {
-                    anim.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                    if (reducedMotion) anim.stop() else anim.start()
-                }
-                onDispose {
-                    anim?.stop()
-                }
-            }
-            AndroidView(
-                factory = { ctx ->
-                    ImageView(ctx).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        isClickable = false
-                        isFocusable = false
-                        setBackgroundColor(android.graphics.Color.parseColor("#06070A"))
-                        setImageDrawable(activeDrawable)
-                    }
-                },
-                update = { view ->
-                    if (view.drawable !== activeDrawable) {
-                        view.setImageDrawable(activeDrawable)
-                    }
-                    val anim = activeDrawable as? AnimatedImageDrawable
-                    if (anim != null) {
-                        if (reducedMotion) {
-                            anim.stop()
-                        } else if (!anim.isRunning) {
-                            anim.start()
-                        }
-                    }
-                },
-                modifier = modifier.background(Color(0xFF06070A))
-            )
-            return
-        }
-    }
-
-    val fallbackBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, context) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                context.resources.openRawResource(R.raw.default_profile_banner).use { stream ->
-                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                }
-            }.getOrNull()
-        }
-    }
-    val bmp = fallbackBitmap
-    if (bmp != null) {
-        Image(
-            bitmap = bmp,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = modifier.background(Color(0xFF06070A))
-        )
-    } else {
-        Box(modifier = modifier.background(Color(0xFF06070A)))
-    }
+    RawGifMedia(
+        resId = R.raw.default_profile_banner,
+        reducedMotion = reducedMotion,
+        maxDecodeHeightPx = 640,
+        backgroundColor = Color(0xFF06070A),
+        modifier = modifier
+    )
 }
 
 @Composable

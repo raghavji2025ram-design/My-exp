@@ -292,6 +292,33 @@ class PosterRepository(private val context: Context) {
         }
     }
 
+    /**
+     * Decodes a bundled raw image/GIF resource with safe downsampling and saves a JPEG snapshot
+     * in internal storage so backup, banner selection, and PNG export work uniformly.
+     */
+    suspend fun saveRawResourceSnapshot(
+        resId: Int,
+        prefix: String = "secret"
+    ): String? = withContext(Dispatchers.IO) {
+        var decoded: Bitmap? = null
+        try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.resources.openRawResource(resId).use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            val sampleSize = calculateInSampleSize(bounds.outHeight, MAX_IMAGE_HEIGHT)
+            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            decoded = context.resources.openRawResource(resId).use { stream ->
+                BitmapFactory.decodeStream(stream, null, opts)
+            } ?: return@withContext null
+            compressAndSaveBitmap(decoded, prefix)
+        } catch (_: Exception) {
+            null
+        } finally {
+            decoded?.recycle()
+        }
+    }
+
     @OptIn(coil.annotation.ExperimentalCoilApi::class)
     private fun readBytesFromCoilDiskCache(imageUrl: String): ByteArray? {
         return runCatching {

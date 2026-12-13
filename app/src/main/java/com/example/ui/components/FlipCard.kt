@@ -45,6 +45,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.model.PosterCard
+import com.example.model.SecretCards
 import com.example.ui.theme.CrispText
 import com.example.ui.theme.LocalSectionTheme
 import java.io.File
@@ -109,19 +110,29 @@ fun FlipCard(
         label = "flip_rotation_y"
     )
 
+    val isSecretCard = card.sourceResultId == SecretCards.RAGHAV_CARD_ID
     val showingBack by remember { derivedStateOf { rotationYState.value > 90f } }
     val borderAlpha = if (isCenter || isHolding) {
         sectionTheme.cardOutlineCenterAlpha
     } else {
         sectionTheme.cardOutlineSideAlpha
     }
-    val borderBrush = remember(sectionTheme, borderAlpha) {
-        Brush.linearGradient(
-            colors = listOf(
-                sectionTheme.cardOutlineSecondary.copy(alpha = borderAlpha),
-                sectionTheme.cardOutline.copy(alpha = borderAlpha)
+    val borderBrush = remember(sectionTheme, borderAlpha, isSecretCard) {
+        if (isSecretCard) {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFF6D365).copy(alpha = borderAlpha),
+                    Color(0xFFD49724).copy(alpha = borderAlpha)
+                )
             )
-        )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    sectionTheme.cardOutlineSecondary.copy(alpha = borderAlpha),
+                    sectionTheme.cardOutline.copy(alpha = borderAlpha)
+                )
+            )
+        }
     }
 
     val context = LocalContext.current
@@ -212,11 +223,21 @@ fun FlipCard(
         if (!showingBack) {
             // FRONT FACE
             Box(modifier = Modifier.fillMaxSize()) {
-                PosterCardFace(
-                    faceImagePath = card.frontPath,
-                    defaultBackgroundResId = defaultBackgroundResId,
-                    contentDescription = stringResource(R.string.cd_poster_front)
-                )
+                if (isSecretCard) {
+                    RawGifMedia(
+                        resId = R.raw.secret_raghav_card,
+                        reducedMotion = reducedMotion,
+                        maxDecodeHeightPx = 640,
+                        backgroundColor = Color(0xFF1A1205),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    PosterCardFace(
+                        faceImagePath = card.frontPath,
+                        defaultBackgroundResId = defaultBackgroundResId,
+                        contentDescription = stringResource(R.string.cd_poster_front)
+                    )
+                }
                 frontOverlay()
             }
         } else {

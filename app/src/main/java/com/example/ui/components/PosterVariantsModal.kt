@@ -60,6 +60,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.PosterSearchResult
 import com.example.model.PosterVariant
+import com.example.model.SecretCards
 import com.example.ui.theme.CrispText
 import com.example.ui.theme.LocalSectionTheme
 import com.example.ui.theme.ObsidianBackground
@@ -188,6 +189,14 @@ fun PosterVariantsModal(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = sectionTheme.secondaryText
                                 )
+                            } else if (activeTarget.id == SecretCards.RAGHAV_CARD_ID) {
+                                Text(
+                                    text = stringResource(
+                                        if (isHinglish) R.string.variants_secret_note_hi else R.string.variants_secret_note
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFF6D365)
+                                )
                             } else if (variants.size <= 1) {
                                 Text(
                                     text = stringResource(
@@ -246,6 +255,7 @@ fun PosterVariantsModal(
                         VariantPosterTile(
                             variant = variant,
                             isSelected = variant.posterUrl == selectedVariantUrl,
+                            reducedMotion = reducedMotion,
                             testTag = "variant_card_$index",
                             onSelect = { onSelectVariant(variant.posterUrl) }
                         )
@@ -277,19 +287,14 @@ fun PosterVariantsModal(
 private fun VariantPosterTile(
     variant: PosterVariant,
     isSelected: Boolean,
+    reducedMotion: Boolean,
     testTag: String,
     onSelect: () -> Unit
 ) {
     val sectionTheme = LocalSectionTheme.current
     val haptic = LocalHapticFeedback.current
+    val isSecretCard = variant.posterUrl == SecretCards.RAGHAV_POSTER_URI
 
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val posterRequest = remember(variant.posterUrl, context) {
-        coil.request.ImageRequest.Builder(context)
-            .data(variant.posterUrl)
-            .crossfade(120)
-            .build()
-    }
     val bottomScrim = remember {
         Brush.verticalGradient(
             0f to Color.Transparent,
@@ -315,12 +320,29 @@ private fun VariantPosterTile(
             }
             .testTag(testTag)
     ) {
-        AsyncImage(
-            model = posterRequest,
-            contentDescription = variant.label,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (isSecretCard) {
+            RawGifMedia(
+                resId = R.raw.secret_raghav_card,
+                reducedMotion = reducedMotion,
+                maxDecodeHeightPx = 640,
+                backgroundColor = Color(0xFF1A1205),
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val posterRequest = remember(variant.posterUrl, context) {
+                coil.request.ImageRequest.Builder(context)
+                    .data(variant.posterUrl)
+                    .crossfade(120)
+                    .build()
+            }
+            AsyncImage(
+                model = posterRequest,
+                contentDescription = variant.label,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         Box(
             modifier = Modifier

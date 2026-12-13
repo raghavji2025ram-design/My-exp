@@ -138,6 +138,9 @@
     <string name="variants_single_note_hi">Is title ka abhi 1 hi official poster mila</string>
     <string name="cd_open_variants">View more poster variants</string>
     <string name="cd_close_variants">Close poster variants</string>
+    <string name="secret_card_badge">Secret</string>
+    <string name="variants_secret_note">Exclusive MY EXP animated Secret Card</string>
+    <string name="variants_secret_note_hi">Exclusive MY EXP animated Secret Card</string>
 
     <!-- User Registration & Top-Right Profile Logo -->
     <string name="cd_open_profile">Open profile or register</string>

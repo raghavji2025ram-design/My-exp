@@ -99,6 +99,14 @@ sealed interface SearchResultsState {
     data object Error : SearchResultsState
 }
 
+object SecretCards {
+    const val RAGHAV_TRIGGER = "#raghav#"
+    const val RAGHAV_CARD_ID = "secret_raghav_card"
+    const val RAGHAV_POSTER_URI = "app://secret/raghav_card"
+    const val RAGHAV_TITLE = "Secret Card"
+    const val RAGHAV_SUBTITLE = "MY EXP • Special Edition"
+}
+
 data class UserProfile(
     val firstName: String = "",
     val lastName: String = "",

@@ -91,7 +91,7 @@ import com.example.ui.theme.ObsidianBackground
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private val SheetShape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)
 internal const val CREATOR_INSTAGRAM_URL = "https://www.instagram.com/raghav15rg?evlk=MWpleDNmNW4zZ2w3Zw=="
 
 /**
@@ -250,7 +250,7 @@ fun SettingsSheet(
                     .clip(SheetShape)
                     .background(sectionTheme.panelBg)
                     .drawWithCache {
-                        val cornerRadius = 28.dp.toPx().coerceAtMost(minOf(size.width, size.height) * 0.5f)
+                        val cornerRadius = 38.dp.toPx().coerceAtMost(minOf(size.width, size.height) * 0.5f)
                         val strokePx = 1.dp.toPx()
                         val halfStroke = strokePx * 0.5f
                         val topRimPath = Path().apply {
@@ -631,7 +631,7 @@ private fun <T> SegmentedOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(CircleShape)
             .background(sectionTheme.segmentedTrack)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -642,14 +642,14 @@ private fun <T> SegmentedOptionRow(
                 modifier = Modifier
                     .weight(1f)
                     .height(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(CircleShape)
                     .background(if (isSelected) sectionTheme.accentFill else Color.Transparent)
                     .then(
                         if (isSelected && sectionTheme.accentFillBorder.alpha > 0f) {
                             Modifier.border(
                                 1.dp,
                                 sectionTheme.accentFillBorder,
-                                RoundedCornerShape(12.dp)
+                                CircleShape
                             )
                         } else {
                             Modifier
@@ -680,9 +680,9 @@ private fun BackupRestoreSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(28.dp))
             .background(sectionTheme.surfaceElevated)
-            .padding(14.dp)
+            .padding(16.dp)
     ) {
         Text(
             text = stringResource(R.string.settings_backup_title),
@@ -793,9 +793,9 @@ private fun AboutCreatorSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(28.dp))
             .background(sectionTheme.surfaceElevated)
-            .padding(14.dp)
+            .padding(16.dp)
             .testTag("settings_about_section"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {

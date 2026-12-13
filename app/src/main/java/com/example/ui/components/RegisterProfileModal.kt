@@ -100,9 +100,9 @@ import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
-private val RegisterCardShape = RoundedCornerShape(26.dp)
-private val AvatarSquareShape = RoundedCornerShape(24.dp)
-private val InputFieldShape = RoundedCornerShape(14.dp)
+private val RegisterCardShape = RoundedCornerShape(36.dp)
+private val AvatarSquareShape = RoundedCornerShape(36.dp)
+private val InputFieldShape = CircleShape
 
 @Composable
 fun RegisterProfileModal(
@@ -767,7 +767,7 @@ private fun RegisterNameField(
                 .clip(InputFieldShape)
                 .background(sectionTheme.surfaceElevated)
                 .border(1.2.dp, sectionTheme.accentTint.copy(alpha = 0.42f), InputFieldShape)
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 18.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             if (value.isEmpty()) {

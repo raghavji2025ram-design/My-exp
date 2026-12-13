@@ -65,8 +65,8 @@ import com.example.ui.theme.CrispText
 import com.example.ui.theme.LocalSectionTheme
 import com.example.ui.theme.ObsidianBackground
 
-private val VariantsModalShape = RoundedCornerShape(26.dp)
-private val VariantTileShape = RoundedCornerShape(16.dp)
+private val VariantsModalShape = RoundedCornerShape(36.dp)
+private val VariantTileShape = RoundedCornerShape(26.dp)
 
 @Composable
 fun PosterVariantsModal(
@@ -354,7 +354,7 @@ private fun VariantPosterTile(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(8.dp)
+                    .padding(10.dp)
                     .clip(CircleShape)
                     .background(ObsidianBackground.copy(alpha = 0.86f))
                     .border(1.dp, Color(0xFFF6D365).copy(alpha = 0.8f), CircleShape)
@@ -376,7 +376,7 @@ private fun VariantPosterTile(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(8.dp)
+                    .padding(10.dp)
                     .size(26.dp)
                     .clip(CircleShape)
                     .background(sectionTheme.accentFill)
@@ -396,7 +396,7 @@ private fun VariantPosterTile(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 7.dp)
+                .padding(horizontal = 12.dp, vertical = 9.dp)
         ) {
             Text(
                 text = variant.label,

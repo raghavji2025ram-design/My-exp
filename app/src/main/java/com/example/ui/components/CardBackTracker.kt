@@ -134,7 +134,7 @@ fun CardBackTrackerOverlay(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -152,7 +152,7 @@ fun CardBackTrackerOverlay(
             ) {
                 Box(
                     modifier = Modifier
-                        .padding(start = 4.dp)
+                        .padding(start = 6.dp)
                         .clip(CircleShape)
                         .background(glassBg)
                         .border(0.8.dp, sectionTheme.accentTint.copy(alpha = 0.55f), CircleShape)
@@ -186,7 +186,7 @@ fun CardBackTrackerOverlay(
             ) {
                 Box(
                     modifier = Modifier
-                        .padding(end = 4.dp)
+                        .padding(end = 6.dp)
                         .clip(CircleShape)
                         .background(glassBg)
                         .border(
@@ -218,7 +218,7 @@ fun CardBackTrackerOverlay(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 4.dp, bottom = 4.dp),
+                .padding(start = 10.dp, end = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -226,9 +226,9 @@ fun CardBackTrackerOverlay(
                 modifier = Modifier
                     .weight(1f)
                     .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .clickable(onClick = onOpenEditor)
-                    .padding(horizontal = 2.dp, vertical = 4.dp)
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
                     .semantics { contentDescription = editBackCd }
                     .testTag("${testTagPrefix}_back_edit_area"),
                 verticalArrangement = Arrangement.Bottom
@@ -281,7 +281,7 @@ fun CardBackTrackerOverlay(
             ) {
                 Box(
                     modifier = Modifier
-                        .padding(end = 4.dp, bottom = 4.dp)
+                        .padding(end = 6.dp, bottom = 6.dp)
                         .clip(CircleShape)
                         .background(sectionTheme.accentFill)
                         .padding(horizontal = 9.dp, vertical = 4.dp),
@@ -325,7 +325,7 @@ fun CardBackEditorModal(
 
     val sectionTheme = LocalSectionTheme.current
     val focusManager = LocalFocusManager.current
-    val dialogShape = RoundedCornerShape(24.dp)
+    val dialogShape = RoundedCornerShape(36.dp)
 
     var selectedSeason by remember(card.id) { mutableIntStateOf(card.safeActiveSeason) }
     var seasonCount by remember(card.id) { mutableIntStateOf(card.safeSeasonCount) }
@@ -520,9 +520,9 @@ fun CardBackEditorModal(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(CircleShape)
                         .background(sectionTheme.deepContainer.copy(alpha = 0.72f))
-                        .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                        .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.25f), CircleShape)
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -614,7 +614,7 @@ fun CardBackEditorModal(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(40.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(CircleShape)
                                         .background(
                                             if (isSelected) sectionTheme.accentFill else sectionTheme.deepContainer
                                         )
@@ -625,7 +625,7 @@ fun CardBackEditorModal(
                                             } else {
                                                 sectionTheme.accentTint.copy(alpha = 0.25f)
                                             },
-                                            shape = RoundedCornerShape(12.dp)
+                                            shape = CircleShape
                                         )
                                         .clickable {
                                             selectedRating = if (isSelected) null else score.toFloat()
@@ -690,7 +690,7 @@ fun CardBackEditorModal(
                     keyboardActions = KeyboardActions(
                         onDone = { focusManager.clearFocus() }
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(26.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = sectionTheme.primaryText,
                         unfocusedTextColor = sectionTheme.primaryText,
@@ -749,7 +749,7 @@ private fun EpisodeStepButton(
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(CircleShape)
             .background(
                 when {
                     accented && enabled -> sectionTheme.accentFill

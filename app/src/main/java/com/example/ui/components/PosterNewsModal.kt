@@ -66,8 +66,8 @@ import com.example.ui.theme.LocalSectionTheme
 import com.example.ui.theme.ObsidianBackground
 import java.io.File
 
-private val NewsSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-private val NewsCardShape = RoundedCornerShape(18.dp)
+private val NewsSheetShape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)
+private val NewsCardShape = RoundedCornerShape(26.dp)
 
 /**
  * Top-left clickable news icon badge overlaid directly on poster cards.
@@ -84,7 +84,7 @@ fun CardNewsIconButton(
     val sectionTheme = LocalSectionTheme.current
     val badgeSize = if (compact) 26.dp else 28.dp
     val iconSize = if (compact) 14.dp else 15.dp
-    val insetPadding = if (compact) 6.dp else 7.dp
+    val insetPadding = if (compact) 8.dp else 9.dp
 
     Box(
         modifier = modifier
@@ -214,17 +214,17 @@ fun PosterNewsModal(
                             modifier = Modifier
                                 .width(46.dp)
                                 .aspectRatio(2f / 3f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
                         )
                     } else {
                         Box(
                             modifier = Modifier
                                 .width(46.dp)
                                 .aspectRatio(2f / 3f)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(sectionTheme.surfaceElevated)
-                                .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.4f), RoundedCornerShape(10.dp)),
+                                .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(

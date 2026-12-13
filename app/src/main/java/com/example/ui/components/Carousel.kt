@@ -442,7 +442,7 @@ fun Carousel(
                                     }
                                     alpha = (abs(slot.toFloat() - animPos) / 0.85f).coerceIn(0f, 1f)
                                 }
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(28.dp))
                                 .background(sectionTheme.sideCardDim)
                         )
                     }
@@ -480,7 +480,7 @@ fun PosterNameFloatingPill(
     modifier: Modifier = Modifier
 ) {
     val sectionTheme = LocalSectionTheme.current
-    val pillShape = RoundedCornerShape(16.dp)
+    val pillShape = CircleShape
     AnimatedVisibility(
         visible = visible,
         enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(140)) + scaleIn(

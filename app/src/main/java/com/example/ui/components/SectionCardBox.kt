@@ -319,11 +319,11 @@ fun SectionCardBox(
                                 translationY = (1f - effectiveProgress) * 26.dp.toPx() - effectiveProgress * 18.dp.toPx()
                                 alpha = effectiveProgress.coerceIn(0f, 1f)
                             }
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(24.dp))
                             .background(
                                 Brush.linearGradient(listOf(outlineA, outlineB))
                             )
-                            .border(1.2.dp, CrispText.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
+                            .border(1.2.dp, CrispText.copy(alpha = 0.7f), RoundedCornerShape(24.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -341,7 +341,7 @@ fun SectionCardBox(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = size.width
                     val h = size.height
-                    val corner = 22.dp.toPx()
+                    val corner = 34.dp.toPx()
                     val bodyTop = h * 0.19f
                     val bodyHeight = h - bodyTop
 
@@ -363,7 +363,7 @@ fun SectionCardBox(
                         ),
                         topLeft = Offset((w - ribbonWidth) * 0.5f, bodyTop),
                         size = Size(ribbonWidth, bodyHeight),
-                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
                     )
 
                     // Box rim border
@@ -388,13 +388,13 @@ fun SectionCardBox(
                         ),
                         topLeft = Offset(-2.dp.toPx(), (h * 0.04f) - lidLift),
                         size = Size(w + 4.dp.toPx(), lidHeight),
-                        cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx())
+                        cornerRadius = CornerRadius(28.dp.toPx(), 28.dp.toPx())
                     )
                     drawRoundRect(
                         brush = Brush.linearGradient(listOf(outlineA, outlineB)),
                         topLeft = Offset(-1.dp.toPx(), (h * 0.04f) - lidLift),
                         size = Size(w + 2.dp.toPx(), lidHeight),
-                        cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
+                        cornerRadius = CornerRadius(28.dp.toPx(), 28.dp.toPx()),
                         style = Stroke(width = 1.9.dp.toPx())
                     )
 

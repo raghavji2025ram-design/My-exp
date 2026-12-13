@@ -103,9 +103,9 @@ import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val ProfileCardOuterShape = RoundedCornerShape(28.dp)
-private val ProfileBannerShape = RoundedCornerShape(20.dp)
-private val BannerPickerThumbShape = RoundedCornerShape(14.dp)
+private val ProfileCardOuterShape = RoundedCornerShape(36.dp)
+private val ProfileBannerShape = RoundedCornerShape(28.dp)
+private val BannerPickerThumbShape = RoundedCornerShape(24.dp)
 
 @Composable
 fun ProfileCardModal(
@@ -725,7 +725,7 @@ private fun FavoriteBannerPickerContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1.55f)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(18.dp))
                                 .background(ObsidianBackground)
                         ) {
                             if (option.card.sourceResultId == SecretCards.RAGHAV_CARD_ID) {

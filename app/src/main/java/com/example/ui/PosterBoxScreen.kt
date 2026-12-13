@@ -138,7 +138,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val EmptyStateShape = RoundedCornerShape(20.dp)
+private val EmptyStateShape = RoundedCornerShape(32.dp)
 
 /**
  * Single-screen mobile-first viewport for MY EXP.

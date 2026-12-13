@@ -119,9 +119,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private val SearchSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-private val SearchCardShape = RoundedCornerShape(18.dp)
-private val SearchStateBoxShape = RoundedCornerShape(20.dp)
+private val SearchSheetShape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)
+private val SearchCardShape = RoundedCornerShape(28.dp)
+private val SearchStateBoxShape = RoundedCornerShape(32.dp)
 
 @Composable
 fun PosterSearchSheet(
@@ -242,7 +242,7 @@ fun PosterSearchSheet(
                     .background(sectionTheme.panelBg)
                     .drawWithCache {
                         val cornerRadius =
-                            28.dp.toPx().coerceAtMost(minOf(size.width, size.height) * 0.5f)
+                            38.dp.toPx().coerceAtMost(minOf(size.width, size.height) * 0.5f)
                         val strokePx = 1.dp.toPx()
                         val halfStroke = strokePx * 0.5f
                         val topRimPath = Path().apply {
@@ -660,13 +660,13 @@ private fun SearchLockedSectionPill(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(CircleShape)
             .background(
                 if (sectionTheme.isLight) sectionTheme.deepContainer
                 else sectionTheme.deepContainer.copy(alpha = 0.40f)
             )
-            .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.48f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 9.dp)
+            .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.48f), CircleShape)
+            .padding(horizontal = 16.dp, vertical = 9.dp)
             .testTag("search_locked_category_pill"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
@@ -713,12 +713,12 @@ private fun SearchTrendingBanner(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(CircleShape)
             .background(
                 if (sectionTheme.isLight) sectionTheme.surfaceElevated
                 else sectionTheme.deepContainer.copy(alpha = 0.28f)
             )
-            .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.36f), RoundedCornerShape(14.dp))
+            .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.36f), CircleShape)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag("search_trending_header"),
         verticalAlignment = Alignment.CenterVertically,
@@ -991,7 +991,7 @@ private fun SearchPosterCard(
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(7.dp)
+                .padding(9.dp)
                 .clip(CircleShape)
                 .background(ObsidianBackground.copy(alpha = 0.84f))
                 .border(0.9.dp, badgeColor.copy(alpha = 0.72f), CircleShape)

@@ -71,7 +71,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val FlipEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1.0f)
-private val CardShape = RoundedCornerShape(18.dp)
+private val CardShape = RoundedCornerShape(28.dp)
 
 /**
  * 2:3 flippable 3D poster card with distinct Front and Back faces.
@@ -408,7 +408,7 @@ fun FlipCard(
                     SecretBetaBadge(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(8.dp)
+                            .padding(10.dp)
                     )
                 } else {
                     PosterCardFace(
@@ -453,7 +453,7 @@ fun FlipCard(
                     SecretBetaBadge(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(8.dp)
+                            .padding(10.dp)
                     )
                 } else {
                     PosterCardFace(

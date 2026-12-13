@@ -152,7 +152,7 @@ object ProfileCardExporter {
         // Card container
         val cardMargin = 48f
         val cardRect = RectF(cardMargin, cardMargin, width - cardMargin, height - cardMargin)
-        val cardRadius = 64f
+        val cardRadius = 82f
         val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg }
         canvas.drawRoundRect(cardRect, cardRadius, cardRadius, cardPaint)
 
@@ -171,7 +171,7 @@ object ProfileCardExporter {
             cardRect.right - innerPad,
             cardRect.top + innerPad + 420f
         )
-        val bannerRadius = 44f
+        val bannerRadius = 60f
         val bannerClip = Path().apply {
             addRoundRect(bannerRect, bannerRadius, bannerRadius, Path.Direction.CW)
         }

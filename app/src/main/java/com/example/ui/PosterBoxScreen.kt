@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -600,6 +601,7 @@ fun PosterBoxScreen(
 
         // Registered user Profile Card with Favorites banner & Swipe to Save & Share
         val shareChooserTitle = stringResource(R.string.share_profile_card_chooser)
+        val shareLinkText = stringResource(R.string.share_profile_card_text)
         ProfileCardModal(
             isOpen = uiState.isProfileCardOpen,
             userProfile = uiState.userProfile,
@@ -620,6 +622,8 @@ fun PosterBoxScreen(
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "image/png"
                             putExtra(Intent.EXTRA_STREAM, shareUri)
+                            putExtra(Intent.EXTRA_TEXT, shareLinkText)
+                            clipData = ClipData.newRawUri(null, shareUri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         val chooser = Intent.createChooser(shareIntent, shareChooserTitle).apply {

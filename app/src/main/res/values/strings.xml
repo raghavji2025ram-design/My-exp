@@ -205,6 +205,7 @@
     <string name="swipe_save_share_done">SAVED &amp; SHARING!</string>
     <string name="swipe_save_share_done_hi">SAVE HO GAYA!</string>
     <string name="share_profile_card_chooser">Share MY EXP Profile Card</string>
+    <string name="share_profile_card_text">https://github.com/raghavji2025ram-design/My-exp</string>
     <string name="toast_profile_card_saved">Profile card saved &amp; ready to share</string>
     <string name="toast_profile_card_saved_hi">Profile card save ho gaya</string>
     <string name="toast_profile_card_save_failed">Could not save profile card</string>

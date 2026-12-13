@@ -350,7 +350,29 @@ private fun VariantPosterTile(
                 .background(bottomScrim)
         )
 
-        if (isSelected) {
+        if (isSecretCard) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .clip(CircleShape)
+                    .background(ObsidianBackground.copy(alpha = 0.86f))
+                    .border(1.dp, Color(0xFFF6D365).copy(alpha = 0.8f), CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .testTag("${testTag}_beta_badge")
+            ) {
+                Text(
+                    text = stringResource(R.string.secret_card_beta_badge),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = Color(0xFFF6D365),
+                    maxLines = 1
+                )
+            }
+        } else if (isSelected) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)

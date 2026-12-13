@@ -139,6 +139,7 @@
     <string name="cd_open_variants">View more poster variants</string>
     <string name="cd_close_variants">Close poster variants</string>
     <string name="secret_card_badge">Secret</string>
+    <string name="secret_card_beta_badge">BETA</string>
     <string name="variants_secret_note">Exclusive MY EXP animated Secret Card</string>
     <string name="variants_secret_note_hi">Exclusive MY EXP animated Secret Card</string>
 

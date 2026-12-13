@@ -899,14 +899,15 @@ private fun SearchPosterCard(
             Text(
                 text = stringResource(
                     when {
-                        isSecretCard -> R.string.secret_card_badge
+                        isSecretCard -> R.string.secret_card_beta_badge
                         isHinglish -> R.string.variants_chip_label_hi
                         else -> R.string.variants_chip_label
                     }
                 ),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = if (isSecretCard) 0.8.sp else 0.sp
                 ),
                 color = if (isSecretCard) badgeColor else CrispText,
                 maxLines = 1

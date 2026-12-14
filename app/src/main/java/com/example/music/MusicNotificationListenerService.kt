@@ -6,26 +6,27 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
-import android.os.Handler
-import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Listens to active music media notifications & MediaSession controllers in real time
- * so songs playing in Spotify, YT Music, Apple Music, JioSaavn, Samsung Music, etc.
- * are automatically captured for MY EXP's 1:1 Music Experience carousel.
+ * Listens to active media notifications and MediaSessions so currently playing songs
+ * (Spotify, YouTube Music, Apple Music, JioSaavn, local players, etc.) are automatically
+ * added as 1:1 square cards inside MY EXP's Music Experience section.
+ *
+ * Works alongside Share -> MY EXP and player broadcasts inside MusicPlaybackMonitor.
  */
 class MusicNotificationListenerService : NotificationListenerService() {
 
     private var mediaSessionManager: MediaSessionManager? = null
-    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
-    private val activeCallbacks = mutableListOf<Pair<MediaController, MediaController.Callback>>()
+    private val trackedControllers = ConcurrentHashMap<String, ControllerBinding>()
 
-    private val sessionsChangedListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-        attachCallbacks(controllers.orEmpty())
-        MusicNotificationMonitor.ingestControllers(controllers.orEmpty())
-    }
+    private val sessionsChangedListener =
+        MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+            bindControllers(controllers.orEmpty())
+            MusicPlaybackMonitor.ingestControllers(controllers.orEmpty())
+        }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -33,17 +34,15 @@ class MusicNotificationListenerService : NotificationListenerService() {
         mediaSessionManager = manager
         val component = ComponentName(this, MusicNotificationListenerService::class.java)
         runCatching {
-            manager.addOnActiveSessionsChangedListener(sessionsChangedListener, component, mainHandler)
+            manager.addOnActiveSessionsChangedListener(sessionsChangedListener, component)
+            val current = manager.getActiveSessions(component)
+            bindControllers(current)
+            MusicPlaybackMonitor.ingestControllers(current)
         }
-        val initialControllers = runCatching {
-            manager.getActiveSessions(component)
-        }.getOrElse { emptyList() }
-        attachCallbacks(initialControllers)
-        MusicNotificationMonitor.ingestControllers(initialControllers)
     }
 
     override fun onListenerDisconnected() {
-        clearCallbacks()
+        clearControllerCallbacks()
         mediaSessionManager?.let { manager ->
             runCatching { manager.removeOnActiveSessionsChangedListener(sessionsChangedListener) }
         }
@@ -52,7 +51,7 @@ class MusicNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
-        clearCallbacks()
+        clearControllerCallbacks()
         mediaSessionManager?.let { manager ->
             runCatching { manager.removeOnActiveSessionsChangedListener(sessionsChangedListener) }
         }
@@ -62,39 +61,49 @@ class MusicNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
-        MusicNotificationMonitor.ingestStatusBarNotification(applicationContext, sbn)
+        MusicPlaybackMonitor.ingestStatusBarNotification(applicationContext, sbn)
     }
 
-    private fun attachCallbacks(controllers: List<MediaController>) {
-        clearCallbacks()
+    private fun bindControllers(controllers: List<MediaController>) {
+        val activeKeys = HashSet<String>(controllers.size)
         controllers.forEach { controller ->
-            if (!MusicNotificationMonitor.isMusicSourceAllowed(controller.packageName.orEmpty())) {
-                return@forEach
-            }
-            val callback = object : MediaController.Callback() {
-                override fun onMetadataChanged(metadata: MediaMetadata?) {
-                    MusicNotificationMonitor.ingestMediaControllerUpdate(controller)
-                }
+            val pkg = controller.packageName.orEmpty()
+            if (!MusicPlaybackMonitor.isMusicSourceAllowed(pkg)) return@forEach
+            val key = "${pkg}_${controller.sessionToken.hashCode()}"
+            activeKeys.add(key)
+            if (!trackedControllers.containsKey(key)) {
+                val callback = object : MediaController.Callback() {
+                    override fun onMetadataChanged(metadata: MediaMetadata?) {
+                        MusicPlaybackMonitor.ingestMediaControllerUpdate(controller)
+                    }
 
-                override fun onPlaybackStateChanged(state: PlaybackState?) {
-                    MusicNotificationMonitor.ingestMediaControllerUpdate(controller)
+                    override fun onPlaybackStateChanged(state: PlaybackState?) {
+                        MusicPlaybackMonitor.ingestMediaControllerUpdate(controller)
+                    }
                 }
-
-                override fun onSessionDestroyed() {
-                    runCatching { controller.unregisterCallback(this) }
+                runCatching {
+                    controller.registerCallback(callback)
+                    trackedControllers[key] = ControllerBinding(controller, callback)
                 }
             }
-            runCatching {
-                controller.registerCallback(callback, mainHandler)
-                activeCallbacks.add(controller to callback)
+        }
+        val staleKeys = trackedControllers.keys.filter { it !in activeKeys }
+        staleKeys.forEach { staleKey ->
+            trackedControllers.remove(staleKey)?.let { binding ->
+                runCatching { binding.controller.unregisterCallback(binding.callback) }
             }
         }
     }
 
-    private fun clearCallbacks() {
-        activeCallbacks.forEach { (controller, callback) ->
-            runCatching { controller.unregisterCallback(callback) }
+    private fun clearControllerCallbacks() {
+        trackedControllers.values.forEach { binding ->
+            runCatching { binding.controller.unregisterCallback(binding.callback) }
         }
-        activeCallbacks.clear()
+        trackedControllers.clear()
     }
+
+    private data class ControllerBinding(
+        val controller: MediaController,
+        val callback: MediaController.Callback
+    )
 }

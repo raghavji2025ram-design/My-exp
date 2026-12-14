@@ -7,7 +7,7 @@ import com.example.model.MediaCategory
 import com.example.model.PackReason
 import com.example.model.PosterCard
 import com.example.model.PosterSettings
-import com.example.music.MusicNotificationMonitor
+import com.example.music.MusicPlaybackMonitor
 import com.example.ui.resolveStartupPackState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -282,29 +282,47 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun musicNotificationMonitor_filtersSourcesAndBuildsStableTrackKeys() {
-        assertTrue(MusicNotificationMonitor.isMusicSourceAllowed("com.spotify.music"))
-        assertTrue(MusicNotificationMonitor.isMusicSourceAllowed("com.google.android.apps.youtube.music"))
-        assertTrue(MusicNotificationMonitor.isMusicSourceAllowed("com.jio.media.jiobeats"))
+    fun musicPlaybackMonitor_parsesSharedTextFiltersSourcesAndBuildsStableTrackKeys() {
+        assertTrue(MusicPlaybackMonitor.isMusicSourceAllowed("com.spotify.music"))
+        assertTrue(MusicPlaybackMonitor.isMusicSourceAllowed("com.google.android.apps.youtube.music"))
+        assertTrue(MusicPlaybackMonitor.isMusicSourceAllowed("com.jio.media.jiobeats"))
+        assertFalse(MusicPlaybackMonitor.isMusicSourceAllowed("com.google.android.youtube"))
+        assertFalse(MusicPlaybackMonitor.isMusicSourceAllowed("com.netflix.mediaclient"))
+        assertFalse(MusicPlaybackMonitor.isMusicSourceAllowed("com.whatsapp"))
+        assertFalse(MusicPlaybackMonitor.isMusicSourceAllowed("com.example"))
 
-        assertFalse(MusicNotificationMonitor.isMusicSourceAllowed(""))
-        assertFalse(MusicNotificationMonitor.isMusicSourceAllowed("com.google.android.youtube"))
-        assertFalse(MusicNotificationMonitor.isMusicSourceAllowed("com.netflix.mediaclient"))
-        assertFalse(MusicNotificationMonitor.isMusicSourceAllowed("com.whatsapp"))
-        assertFalse(MusicNotificationMonitor.isMusicSourceAllowed("com.example"))
-
-        assertEquals("", MusicNotificationMonitor.cleanTrackField("<unknown>"))
-        assertEquals("", MusicNotificationMonitor.cleanTrackField("null"))
-        assertEquals("Blinding Lights", MusicNotificationMonitor.cleanTrackField("  Blinding   Lights "))
+        assertEquals("", MusicPlaybackMonitor.cleanTrackField("<unknown>"))
+        assertEquals("", MusicPlaybackMonitor.cleanTrackField("null"))
+        assertEquals("Blinding Lights", MusicPlaybackMonitor.cleanTrackField("  Blinding   Lights "))
 
         assertEquals(
-            "music_notif_blindinglights_theweeknd",
-            MusicNotificationMonitor.buildMusicTrackKey("Blinding Lights", "The Weeknd")
+            "music_track_blindinglights_theweeknd",
+            MusicPlaybackMonitor.buildMusicTrackKey("Blinding Lights", "The Weeknd")
         )
         assertEquals(
-            "music_notif_blindinglights",
-            MusicNotificationMonitor.buildMusicTrackKey("Blinding Lights", "")
+            "music_track_blindinglights",
+            MusicPlaybackMonitor.buildMusicTrackKey("Blinding Lights", "")
         )
+
+        val sharedTrack = MusicPlaybackMonitor.parsePlainSharedText(
+            "Listen to Kesariya - Arijit Singh https://open.spotify.com/track/123abc"
+        )
+        assertTrue(sharedTrack != null)
+        assertEquals("Kesariya", sharedTrack!!.title)
+        assertEquals("Arijit Singh", sharedTrack.artist)
+
+        val ogTrack = MusicPlaybackMonitor.parseOpenGraphHtml(
+            """
+                <html><head>
+                  <meta property="og:title" content="Starboy - The Weeknd | Spotify" />
+                  <meta property="og:image" content="https://i.scdn.co/image/starboy640.jpg" />
+                </head></html>
+            """.trimIndent()
+        )
+        assertTrue(ogTrack != null)
+        assertEquals("Starboy", ogTrack!!.title)
+        assertEquals("The Weeknd", ogTrack.artist)
+        assertEquals("https://i.scdn.co/image/starboy640.jpg", ogTrack.artworkUrl)
     }
 
     @Test

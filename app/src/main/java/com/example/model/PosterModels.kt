@@ -293,6 +293,7 @@ data class PosterBoxUiState(
     val pendingRegisterAvatarPath: String? = null,
     val isProcessingRegisterAvatar: Boolean = false,
     val hasMusicNotificationAccess: Boolean = false,
+    val isMusicStreamActive: Boolean = false,
     val detectedNowPlayingLabel: String? = null,
     val activeToast: ToastData? = null
 ) {

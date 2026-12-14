@@ -1619,7 +1619,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `music notification capture saves 1 to 1 square card into Music Experience and avoids duplicates`() {
+    fun `music playback monitor saves 1 to 1 square card into Music Experience and avoids duplicates`() {
         val vm = createViewModel()
         vm.selectCategory(MediaCategory.MUSIC)
 
@@ -1627,7 +1627,7 @@ class ExampleRobolectricTest {
         artBitmap.eraseColor(android.graphics.Color.GREEN)
 
         val track = com.example.music.CapturedMediaTrack(
-            trackKey = "music_notif_kesariya_arijitsingh",
+            trackKey = "music_track_kesariya_arijitsingh",
             title = "Kesariya",
             artist = "Arijit Singh",
             album = "Brahmastra",
@@ -1635,7 +1635,7 @@ class ExampleRobolectricTest {
             artworkBitmap = artBitmap
         )
 
-        com.example.music.MusicNotificationMonitor.publishCapturedTrack(track)
+        com.example.music.MusicPlaybackMonitor.publishCapturedTrack(track)
 
         val deadlineMs = System.currentTimeMillis() + 5000L
         while (System.currentTimeMillis() < deadlineMs) {
@@ -1655,7 +1655,7 @@ class ExampleRobolectricTest {
         assertEquals(savedBitmap!!.width, savedBitmap.height)
 
         // Emitting the same track again should not create a duplicate Music Experience card
-        com.example.music.MusicNotificationMonitor.publishCapturedTrack(track)
+        com.example.music.MusicPlaybackMonitor.publishCapturedTrack(track)
         org.robolectric.shadows.ShadowLooper.idleMainLooper()
         Thread.sleep(100L)
         org.robolectric.shadows.ShadowLooper.idleMainLooper()
@@ -1663,6 +1663,39 @@ class ExampleRobolectricTest {
             it.title == "Kesariya"
         }
         assertEquals(1, updatedCount)
+
+        val spotifyBroadcast = android.content.Intent("com.spotify.music.metadatachanged").apply {
+            putExtra("track", "Blinding Lights")
+            putExtra("artist", "The Weeknd")
+            putExtra("album", "After Hours")
+            putExtra("playing", true)
+        }
+        val parsedBroadcast = com.example.music.MusicPlaybackMonitor.parseBroadcastIntent(spotifyBroadcast)
+        assertTrue(parsedBroadcast != null)
+        assertEquals("Blinding Lights", parsedBroadcast!!.title)
+        assertEquals("The Weeknd", parsedBroadcast.artist)
+
+        val mediaMetadata = android.media.MediaMetadata.Builder()
+            .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, "Nights")
+            .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, "Frank Ocean")
+            .putString(android.media.MediaMetadata.METADATA_KEY_ALBUM, "Blonde")
+            .build()
+        val parsedNotifTrack = com.example.music.MusicPlaybackMonitor.extractTrackFromMetadata(
+            packageName = "com.spotify.music",
+            metadata = mediaMetadata
+        )
+        assertTrue(parsedNotifTrack != null)
+        assertEquals("Nights", parsedNotifTrack!!.title)
+        assertEquals("Frank Ocean", parsedNotifTrack.artist)
+        assertTrue(com.example.music.MusicPlaybackMonitor.isMusicSourceAllowed("com.spotify.music"))
+        assertFalse(com.example.music.MusicPlaybackMonitor.isMusicSourceAllowed("com.google.android.youtube"))
+
+        val spotifyOembed = com.example.music.MusicPlaybackMonitor.parseSpotifyOembed(
+            """{"title":"Levitating","author_name":"Dua Lipa","thumbnail_url":"https://i.scdn.co/image/lev640.jpg"}"""
+        )
+        assertTrue(spotifyOembed != null)
+        assertEquals("Levitating", spotifyOembed!!.title)
+        assertEquals("https://i.scdn.co/image/lev640.jpg", spotifyOembed.artworkUrl)
     }
 
     @Test

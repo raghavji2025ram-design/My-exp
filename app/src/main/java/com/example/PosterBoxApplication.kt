@@ -13,6 +13,11 @@ import java.io.File
  */
 class PosterBoxApplication : Application(), ImageLoaderFactory {
 
+    override fun onCreate() {
+        super.onCreate()
+        com.example.music.MusicPlaybackMonitor.ensureRegistered(this)
+    }
+
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
             .memoryCache {

@@ -32,7 +32,7 @@ import com.example.model.WatchingCardSize
 import com.example.model.normalizeCardRating
 import com.example.model.sanitizeOneLineNote
 import com.example.music.CapturedMediaTrack
-import com.example.music.MusicNotificationMonitor
+import com.example.music.MusicPlaybackMonitor
 import java.util.Calendar
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
@@ -87,7 +87,13 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             watchingCenterIndex = loaded.watchingCenterIndex
         )
         val appContext = application.applicationContext
-        val hasMusicAccess = MusicNotificationMonitor.isNotificationListenerEnabled(appContext)
+        MusicPlaybackMonitor.ensureRegistered(appContext)
+        val musicAccess = MusicPlaybackMonitor.isNotificationListenerEnabled(appContext)
+        val musicActive = MusicPlaybackMonitor.isSystemMusicActive(appContext)
+        if (musicAccess && loaded.settings.musicNotificationCapture) {
+            MusicPlaybackMonitor.requestListenerRebindIfNeeded(appContext)
+            MusicPlaybackMonitor.syncFromActiveMediaSessions(appContext)
+        }
         _uiState.value = PosterBoxUiState(
             activeCategory = startCategory,
             categories = loaded.categories,
@@ -102,7 +108,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             userProfile = loaded.userProfile,
             isRegisterDialogOpen = shouldPromptFirstRegister,
             pendingRegisterAvatarPath = loaded.userProfile.avatarPath,
-            hasMusicNotificationAccess = hasMusicAccess
+            hasMusicNotificationAccess = musicAccess,
+            isMusicStreamActive = musicActive
         )
         if (packDecision.packedCategories != loaded.packedCategories ||
             packDecision.packReason != loaded.packReason ||
@@ -113,70 +120,98 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         }
         pruneUnusedFiles()
         startAutoRotateLoop()
-        startMusicNotificationObserver()
-        if (hasMusicAccess && loaded.settings.musicNotificationCapture) {
-            MusicNotificationMonitor.requestListenerRebindIfNeeded(appContext)
-            MusicNotificationMonitor.syncFromActiveMediaSessions(appContext)
-        }
+        startMusicPlaybackObserver()
     }
 
-    private fun startMusicNotificationObserver() {
+    private fun startMusicPlaybackObserver() {
         viewModelScope.launch {
-            MusicNotificationMonitor.capturedTracks.collect { track ->
+            MusicPlaybackMonitor.capturedTracks.collect { track ->
                 handleCapturedMusicTrack(track)
             }
         }
     }
 
-    fun refreshMusicNotificationAccess() {
+    fun refreshMusicPlaybackStatus() {
         val appContext = getApplication<Application>().applicationContext
-        val enabled = MusicNotificationMonitor.isNotificationListenerEnabled(appContext)
-        val currentPlaying = MusicNotificationMonitor.nowPlaying.value
+        MusicPlaybackMonitor.ensureRegistered(appContext)
+        val hasAccess = MusicPlaybackMonitor.isNotificationListenerEnabled(appContext)
+        val musicActive = MusicPlaybackMonitor.isSystemMusicActive(appContext)
+        val syncedTrack = if (hasAccess && _uiState.value.settings.musicNotificationCapture) {
+            MusicPlaybackMonitor.requestListenerRebindIfNeeded(appContext)
+            MusicPlaybackMonitor.syncFromActiveMediaSessions(appContext)
+        } else {
+            MusicPlaybackMonitor.nowPlaying.value
+        }
         _uiState.update { state ->
             state.copy(
-                hasMusicNotificationAccess = enabled,
-                detectedNowPlayingLabel = currentPlaying?.let {
+                hasMusicNotificationAccess = hasAccess,
+                isMusicStreamActive = musicActive,
+                detectedNowPlayingLabel = syncedTrack?.let {
                     if (it.artist.isNotBlank()) "${it.title} • ${it.artist}" else it.title
                 }
             )
         }
-        if (enabled && _uiState.value.settings.musicNotificationCapture) {
-            MusicNotificationMonitor.requestListenerRebindIfNeeded(appContext)
-            MusicNotificationMonitor.syncFromActiveMediaSessions(appContext)
+        if (syncedTrack != null && _uiState.value.settings.musicNotificationCapture) {
+            handleCapturedMusicTrack(syncedTrack)
         }
     }
 
     fun openMusicNotificationSettings() {
-        MusicNotificationMonitor.openNotificationListenerSettings(
+        MusicPlaybackMonitor.openNotificationListenerSettings(
             getApplication<Application>().applicationContext
         )
     }
 
-    fun syncCurrentPlayingMusicNow(showEmptyFeedback: Boolean = false) {
+    fun syncCurrentPlayingMusicNow() {
         val appContext = getApplication<Application>().applicationContext
-        if (!MusicNotificationMonitor.isNotificationListenerEnabled(appContext)) {
+        val hasAccess = MusicPlaybackMonitor.isNotificationListenerEnabled(appContext)
+        if (!hasAccess) {
             openMusicNotificationSettings()
             return
         }
-        MusicNotificationMonitor.requestListenerRebindIfNeeded(appContext)
-        val captured = MusicNotificationMonitor.syncFromActiveMediaSessions(appContext)
+        MusicPlaybackMonitor.requestListenerRebindIfNeeded(appContext)
+        val captured = MusicPlaybackMonitor.syncFromActiveMediaSessions(appContext)
+            ?: MusicPlaybackMonitor.nowPlaying.value
+        _uiState.update { it.copy(hasMusicNotificationAccess = true) }
         if (captured != null) {
             handleCapturedMusicTrack(captured, forceCapture = true)
-            if (showEmptyFeedback) {
-                showToast(
-                    getLocalizedString(
-                        R.string.toast_music_synced_now,
-                        R.string.toast_music_synced_now_hi
-                    )
-                )
-            }
-        } else if (showEmptyFeedback) {
             showToast(
                 getLocalizedString(
-                    R.string.toast_music_nothing_playing,
-                    R.string.toast_music_nothing_playing_hi
+                    R.string.toast_music_synced_now,
+                    R.string.toast_music_synced_now_hi
                 )
             )
+        } else {
+            selectCategory(MediaCategory.MUSIC)
+            openSearch()
+            showToast(
+                getLocalizedString(
+                    R.string.toast_music_share_tip,
+                    R.string.toast_music_share_tip_hi
+                )
+            )
+        }
+    }
+
+    fun syncOrOpenMusicAdd() {
+        syncCurrentPlayingMusicNow()
+    }
+
+    fun handleSharedMusicText(rawText: String) {
+        val trimmed = rawText.trim()
+        if (trimmed.isBlank()) return
+        viewModelScope.launch {
+            val resolved = MusicPlaybackMonitor.resolveSharedMusicText(trimmed)
+            if (resolved != null) {
+                selectCategory(MediaCategory.MUSIC)
+                openSectionBox(MediaCategory.MUSIC)
+                handleCapturedMusicTrack(resolved, forceCapture = true)
+            } else {
+                selectCategory(MediaCategory.MUSIC)
+                openSectionBox(MediaCategory.MUSIC)
+                openSearch()
+                onSearchQueryChange(trimmed.take(80))
+            }
         }
     }
 
@@ -302,6 +337,13 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     private suspend fun resolveTrackSquareArtworkPath(track: CapturedMediaTrack): String? {
         track.artworkBitmap?.let { bmp ->
             repository.saveSquareCardBitmap(bmp, "music")?.let { return it }
+        }
+        track.artworkUrl?.takeIf { it.startsWith("http") }?.let { directUrl ->
+            repository.saveResizedImageFromUrl(
+                imageUrl = directUrl,
+                prefix = "music",
+                squareCrop = true
+            )?.let { return it }
         }
         val query = listOf(track.title, track.artist)
             .filter { it.isNotBlank() }
@@ -1529,9 +1571,15 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         updateSettings { it.copy(musicNotificationCapture = enabled) }
         if (enabled) {
             val appContext = getApplication<Application>().applicationContext
-            if (MusicNotificationMonitor.isNotificationListenerEnabled(appContext)) {
-                MusicNotificationMonitor.requestListenerRebindIfNeeded(appContext)
-                MusicNotificationMonitor.syncFromActiveMediaSessions(appContext)
+            if (MusicPlaybackMonitor.isNotificationListenerEnabled(appContext)) {
+                MusicPlaybackMonitor.requestListenerRebindIfNeeded(appContext)
+                MusicPlaybackMonitor.syncFromActiveMediaSessions(appContext)?.let { track ->
+                    handleCapturedMusicTrack(track)
+                    return
+                }
+            }
+            MusicPlaybackMonitor.nowPlaying.value?.let { current ->
+                handleCapturedMusicTrack(current)
             }
         }
     }

@@ -161,7 +161,7 @@ fun PosterBoxScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshMusicNotificationAccess()
+                viewModel.refreshMusicPlaybackStatus()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -537,6 +537,11 @@ fun PosterBoxScreen(
                                 if (isHinglish) R.string.music_sync_paused_hi else R.string.music_sync_paused
                             )
                         }
+                        val syncBg = if (!uiState.hasMusicNotificationAccess) {
+                            sectionTheme.accentTint.copy(alpha = 0.22f)
+                        } else {
+                            sectionTheme.panelBg
+                        }
                         val syncCd = stringResource(R.string.cd_music_sync_pill)
                         Box(
                             modifier = Modifier
@@ -546,7 +551,7 @@ fun PosterBoxScreen(
                                     if (!uiState.hasMusicNotificationAccess) {
                                         viewModel.openMusicNotificationSettings()
                                     } else {
-                                        viewModel.syncCurrentPlayingMusicNow(showEmptyFeedback = true)
+                                        viewModel.syncCurrentPlayingMusicNow()
                                     }
                                 }
                                 .semantics { contentDescription = syncCd }
@@ -557,14 +562,11 @@ fun PosterBoxScreen(
                                 modifier = Modifier
                                     .height(28.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        if (!uiState.hasMusicNotificationAccess) sectionTheme.accentFill
-                                        else sectionTheme.panelBg
-                                    )
+                                    .background(syncBg)
                                     .border(
                                         1.dp,
                                         sectionTheme.accentTint.copy(
-                                            alpha = if (uiState.settings.musicNotificationCapture) 0.55f else 0.25f
+                                            alpha = if (!uiState.hasMusicNotificationAccess || uiState.settings.musicNotificationCapture) 0.65f else 0.25f
                                         ),
                                         CircleShape
                                     )
@@ -575,13 +577,13 @@ fun PosterBoxScreen(
                                 Icon(
                                     painter = painterResource(R.drawable.ic_music_note),
                                     contentDescription = null,
-                                    tint = if (!uiState.hasMusicNotificationAccess) sectionTheme.onAccentFill else sectionTheme.accentTint,
+                                    tint = sectionTheme.accentTint,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
                                     text = syncPillLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (!uiState.hasMusicNotificationAccess) sectionTheme.onAccentFill else sectionTheme.primaryText,
+                                    color = sectionTheme.primaryText,
                                     maxLines = 1
                                 )
                             }

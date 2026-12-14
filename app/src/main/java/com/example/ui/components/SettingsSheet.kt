@@ -564,7 +564,7 @@ fun SettingsSheet(
                     modifier = Modifier.padding(vertical = 14.dp)
                 )
 
-                // 10. Music Notification Sync (auto-capture playing songs from notification panel)
+                // 10. Music Notification Reader, Broadcast & Share Sync
                 SettingsSwitchRow(
                     label = stringResource(
                         if (isHinglish) R.string.settings_music_capture_hi else R.string.settings_music_capture
@@ -573,62 +573,42 @@ fun SettingsSheet(
                     testTag = "switch_music_notification_capture",
                     onCheckedChange = onMusicNotificationCaptureChange
                 )
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(sectionTheme.panelBg)
+                        .border(
+                            1.dp,
+                            sectionTheme.accentTint.copy(
+                                alpha = if (hasMusicNotificationAccess) 0.45f else 0.7f
+                            ),
+                            RoundedCornerShape(18.dp)
+                        )
+                        .clickable { onOpenMusicNotificationAccess() }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("music_notification_access_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = stringResource(R.string.settings_music_permission_btn),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = sectionTheme.primaryText,
-                        modifier = Modifier.weight(1f)
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = sectionTheme.primaryText
                     )
-                    Row(
-                        modifier = Modifier
-                            .height(42.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (hasMusicNotificationAccess) {
-                                    if (sectionTheme.isLight) sectionTheme.deepContainer
-                                    else sectionTheme.deepContainer.copy(alpha = 0.55f)
-                                } else {
-                                    sectionTheme.accentFill
-                                }
-                            )
-                            .border(
-                                1.dp,
-                                if (hasMusicNotificationAccess) sectionTheme.accentTint.copy(alpha = 0.55f)
-                                else sectionTheme.accentFillBorder,
-                                CircleShape
-                            )
-                            .clickable(onClick = onOpenMusicNotificationAccess)
-                            .padding(horizontal = 14.dp)
-                            .testTag("music_notification_access_button"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_music_note),
-                            contentDescription = null,
-                            tint = if (hasMusicNotificationAccess) sectionTheme.accentTint else sectionTheme.onAccentFill,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = stringResource(
-                                if (hasMusicNotificationAccess) {
-                                    if (isHinglish) R.string.settings_music_permission_granted_hi else R.string.settings_music_permission_granted
-                                } else {
-                                    if (isHinglish) R.string.settings_music_permission_needed_hi else R.string.settings_music_permission_needed
-                                }
-                            ),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (hasMusicNotificationAccess) sectionTheme.onDeepContainer else sectionTheme.onAccentFill,
-                            maxLines = 1
-                        )
-                    }
+                    Text(
+                        text = stringResource(
+                            when {
+                                hasMusicNotificationAccess && isHinglish -> R.string.settings_music_permission_granted_hi
+                                hasMusicNotificationAccess -> R.string.settings_music_permission_granted
+                                isHinglish -> R.string.settings_music_permission_needed_hi
+                                else -> R.string.settings_music_permission_needed
+                            }
+                        ),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = sectionTheme.accentTint
+                    )
                 }
                 Text(
                     text = stringResource(

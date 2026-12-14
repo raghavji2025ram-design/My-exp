@@ -436,7 +436,7 @@ fun PosterBoxScreen(
                             MediaCategory.SERIES -> R.drawable.series_favorite_card_default_bg
                             MediaCategory.MOVIE -> R.drawable.movie_favorite_card_default_bg
                             MediaCategory.ANIMATED -> R.drawable.animated_favorite_card_default_bg
-                            MediaCategory.MUSIC -> R.drawable.img_music_favorite_bg_1797228675584
+                            MediaCategory.MUSIC -> R.drawable.music_card_default_bg
                         }
 
                         Carousel(
@@ -467,6 +467,20 @@ fun PosterBoxScreen(
                                         modifier = Modifier.align(Alignment.TopStart)
                                     )
                                 }
+                                if (uiState.activeCategory == MediaCategory.MUSIC &&
+                                    card.frontPath == null &&
+                                    !card.isPlaceholder &&
+                                    card.title.isNotBlank() &&
+                                    card.sourceResultId != SecretCards.RAGHAV_CARD_ID
+                                ) {
+                                    MusicDefaultArtTitlePill(
+                                        title = card.title,
+                                        subtitle = card.oneLineNote,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(horizontal = 10.dp, vertical = 10.dp)
+                                    )
+                                }
                             },
                             centerBackOverlay = { card, _ ->
                                 if (!card.isPlaceholder && card.sourceResultId != SecretCards.RAGHAV_CARD_ID) {
@@ -474,6 +488,7 @@ fun PosterBoxScreen(
                                         card = card,
                                         isHinglish = isHinglish,
                                         testTagPrefix = "favorites",
+                                        isMusicCategory = uiState.activeCategory == MediaCategory.MUSIC,
                                         onCycleSeason = { viewModel.cycleCardSeason(card.id, isFavorite = true) },
                                         onIncrementEpisode = { viewModel.incrementCardEpisode(card.id, isFavorite = true) },
                                         onOpenEditor = { viewModel.openCardBackEditor(card, isFavorite = true) }
@@ -515,7 +530,7 @@ fun PosterBoxScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .height(34.dp),
+                        .height(42.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -633,7 +648,7 @@ fun PosterBoxScreen(
                             MediaCategory.SERIES -> R.drawable.series_watching_card_default_bg
                             MediaCategory.MOVIE -> R.drawable.movie_watching_card_default_bg
                             MediaCategory.ANIMATED -> R.drawable.animated_watching_card_default_bg
-                            MediaCategory.MUSIC -> R.drawable.img_music_watching_bg_1797228676866
+                            MediaCategory.MUSIC -> R.drawable.music_watching_card_default_bg
                         }
 
                         Carousel(
@@ -663,17 +678,33 @@ fun PosterBoxScreen(
                                         modifier = Modifier.align(Alignment.TopStart)
                                     )
                                 }
-                                SwipeToFavorite(
-                                    cardId = card.id,
-                                    cardWidth = cardWidth,
-                                    promptText = swipePromptText,
-                                    doneText = swipeDoneText,
-                                    reducedMotion = reducedMotion,
-                                    onSwipedToFavorite = { viewModel.favoriteWatchingCard(card.id) },
+                                Column(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
-                                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                                )
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (uiState.activeCategory == MediaCategory.MUSIC &&
+                                        card.frontPath == null &&
+                                        !card.isPlaceholder &&
+                                        card.title.isNotBlank() &&
+                                        card.sourceResultId != SecretCards.RAGHAV_CARD_ID
+                                    ) {
+                                        MusicDefaultArtTitlePill(
+                                            title = card.title,
+                                            subtitle = card.oneLineNote
+                                        )
+                                    }
+                                    SwipeToFavorite(
+                                        cardId = card.id,
+                                        cardWidth = cardWidth,
+                                        promptText = swipePromptText,
+                                        doneText = swipeDoneText,
+                                        reducedMotion = reducedMotion,
+                                        onSwipedToFavorite = { viewModel.favoriteWatchingCard(card.id) }
+                                    )
+                                }
                             },
                             centerBackOverlay = { card, _ ->
                                 if (!card.isPlaceholder && card.sourceResultId != SecretCards.RAGHAV_CARD_ID) {
@@ -681,6 +712,7 @@ fun PosterBoxScreen(
                                         card = card,
                                         isHinglish = isHinglish,
                                         testTagPrefix = "watching",
+                                        isMusicCategory = uiState.activeCategory == MediaCategory.MUSIC,
                                         onCycleSeason = { viewModel.cycleCardSeason(card.id, isFavorite = false) },
                                         onIncrementEpisode = { viewModel.incrementCardEpisode(card.id, isFavorite = false) },
                                         onOpenEditor = { viewModel.openCardBackEditor(card, isFavorite = false) }
@@ -853,6 +885,7 @@ fun PosterBoxScreen(
         CardBackEditorModal(
             card = uiState.editingBackCard,
             isHinglish = isHinglish,
+            isMusicCategory = uiState.activeCategory == MediaCategory.MUSIC,
             onSave = { activeSeason, seasonCount, seasonEpisodes, rating, oneLineNote ->
                 val target = uiState.editingBackCard ?: return@CardBackEditorModal
                 viewModel.saveCardBackTracker(
@@ -1615,11 +1648,49 @@ private fun BottomPillBar(
 }
 
 @Composable
+private fun MusicDefaultArtTitlePill(
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier
+) {
+    val sectionTheme = LocalSectionTheme.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(ObsidianBackground.copy(alpha = 0.78f))
+            .border(0.8.dp, sectionTheme.cardOutline.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = CrispText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+        if (subtitle.isNotBlank()) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                color = CrispText.copy(alpha = 0.76f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
 private fun TopGreenToast(
     message: String?,
     modifier: Modifier = Modifier
 ) {
     val sectionTheme = LocalSectionTheme.current
+    val toastShape = RoundedCornerShape(24.dp)
     AnimatedVisibility(
         visible = message != null,
         enter = slideInVertically { -it } + fadeIn(),
@@ -1629,11 +1700,11 @@ private fun TopGreenToast(
         if (message != null) {
             Box(
                 modifier = Modifier
-                    .clip(CircleShape)
+                    .clip(toastShape)
                     .background(sectionTheme.accentFill)
                     .then(
                         if (sectionTheme.accentFillBorder.alpha > 0f) {
-                            Modifier.border(1.dp, sectionTheme.accentFillBorder, CircleShape)
+                            Modifier.border(1.dp, sectionTheme.accentFillBorder, toastShape)
                         } else {
                             Modifier
                         }
@@ -1645,7 +1716,8 @@ private fun TopGreenToast(
                     text = message,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = sectionTheme.onAccentFill,
-                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

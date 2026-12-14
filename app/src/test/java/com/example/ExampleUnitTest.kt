@@ -338,4 +338,25 @@ class ExampleUnitTest {
         )
         assertEquals("", service.formatSquareMusicArtworkUrl("ftp://example.com/art.jpg"))
     }
+
+    @Test
+    fun musicSectionTheme_matchesChartreuseLimeSilkPalette() {
+        val darkMusic = com.example.ui.theme.sectionThemeFor(
+            MediaCategory.MUSIC,
+            com.example.model.AppThemeMode.DARK
+        )
+        val lightMusic = com.example.ui.theme.sectionThemeFor(
+            MediaCategory.MUSIC,
+            com.example.model.AppThemeMode.LIGHT
+        )
+        assertEquals(com.example.ui.theme.MusicLime, darkMusic.accentFill)
+        assertEquals(com.example.ui.theme.MusicLimeOutline, darkMusic.cardOutline)
+        assertEquals(com.example.ui.theme.MusicOliveGlow, darkMusic.cardOutlineSecondary)
+        assertEquals(com.example.ui.theme.MusicOliveDeep, darkMusic.deepContainer)
+
+        assertEquals(com.example.ui.theme.MusicLime, lightMusic.accentFill)
+        assertEquals(com.example.ui.theme.MusicLimeOutline, lightMusic.cardOutline)
+        assertEquals(com.example.ui.theme.LightMusicScreenBg, lightMusic.screenBg)
+        assertEquals(com.example.ui.theme.LightMusicTint, lightMusic.accentTint)
+    }
 }

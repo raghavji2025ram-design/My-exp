@@ -276,7 +276,7 @@ fun Carousel(
         // Compute card dimensions from section height & aspect ratio, clamped so tilted side cards fit unclipped
         val isSquareOrWider = aspectRatio >= 0.95f
         val maxCardWidthForViewport = availableWidth * if (isSquareOrWider) {
-            if (style == CarouselStyle.FANNED) 0.44f else 0.46f
+            if (style == CarouselStyle.FANNED) 0.47f else 0.52f
         } else {
             if (style == CarouselStyle.FANNED) 0.37f else 0.39f
         }
@@ -392,7 +392,8 @@ fun Carousel(
                                 translationY = (absOffset.coerceAtMost(1.2f) * 0.08f - 0.02f) * cardHeightPx
                             } else {
                                 rotationZ = 0f
-                                translationX = currentOffset * (cardWidthPx * 0.80f)
+                                val stdFactor = if (isSquareOrWider) 0.76f else 0.80f
+                                translationX = currentOffset * (cardWidthPx * stdFactor)
                                 translationY = 0f
                             }
                         }

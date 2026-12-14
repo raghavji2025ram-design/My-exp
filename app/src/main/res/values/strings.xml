@@ -342,4 +342,14 @@
     <string name="settings_music_permission_granted_hi">Connected Hai</string>
     <string name="settings_music_permission_needed">Enable Access</string>
     <string name="settings_music_permission_needed_hi">Access On Karo</string>
+    <string name="toast_empty_watching_music">No songs in Experience yet. Play music or tap +.</string>
+    <string name="toast_empty_watching_music_hi">Experience me abhi koi gaana nahi hai. Gaana chalao ya + dabao.</string>
+    <string name="card_back_music_badge">MY EXP</string>
+    <string name="card_back_music_plays_format">PLAYS %1$d</string>
+    <string name="card_back_music_editor_subtitle">Replay counter, rating &amp; artist note</string>
+    <string name="card_back_music_editor_subtitle_hi">Replay counter, rating aur artist note</string>
+    <string name="card_back_music_editor_plays">Replays</string>
+    <string name="card_back_music_editor_plays_hi">Kitni Baar Suna</string>
+    <string name="card_back_music_editor_note_hint">Artist, album, vibe…</string>
+    <string name="card_back_music_editor_note_hint_hi">Jaise: Late night repeat, best vibe…</string>
 </resources>

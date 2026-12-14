@@ -86,14 +86,23 @@ fun CardBackTrackerOverlay(
     card: PosterCard,
     isHinglish: Boolean,
     testTagPrefix: String,
+    isMusicCategory: Boolean = false,
     onCycleSeason: () -> Unit,
     onIncrementEpisode: () -> Unit,
     onOpenEditor: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sectionTheme = LocalSectionTheme.current
-    val seasonLabel = stringResource(R.string.card_back_season_format, card.safeActiveSeason)
-    val episodeLabel = stringResource(R.string.card_back_episode_format, card.currentEpisode)
+    val seasonLabel = if (isMusicCategory) {
+        stringResource(R.string.card_back_music_badge)
+    } else {
+        stringResource(R.string.card_back_season_format, card.safeActiveSeason)
+    }
+    val episodeLabel = if (isMusicCategory) {
+        stringResource(R.string.card_back_music_plays_format, card.currentEpisode)
+    } else {
+        stringResource(R.string.card_back_episode_format, card.currentEpisode)
+    }
     val ratingFormatted = card.formattedRating
     val ratingLabel = if (ratingFormatted != null) {
         stringResource(R.string.card_back_rating_format, ratingFormatted)
@@ -146,9 +155,9 @@ fun CardBackTrackerOverlay(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = ripple(bounded = false, radius = 22.dp),
-                        onClick = onCycleSeason
+                        onClick = if (isMusicCategory) onOpenEditor else onCycleSeason
                     )
-                    .semantics { contentDescription = cycleSeasonCd }
+                    .semantics { contentDescription = if (isMusicCategory) editBackCd else cycleSeasonCd }
                     .testTag("${testTagPrefix}_back_season_pill"),
                 contentAlignment = Alignment.CenterStart
             ) {
@@ -312,6 +321,7 @@ fun CardBackTrackerOverlay(
 fun CardBackEditorModal(
     card: PosterCard?,
     isHinglish: Boolean,
+    isMusicCategory: Boolean = false,
     onSave: (
         activeSeason: Int,
         seasonCount: Int,
@@ -401,7 +411,12 @@ fun CardBackEditorModal(
                     )
                     Text(
                         text = stringResource(
-                            if (isHinglish) R.string.card_back_editor_subtitle_hi else R.string.card_back_editor_subtitle
+                            when {
+                                isMusicCategory && isHinglish -> R.string.card_back_music_editor_subtitle_hi
+                                isMusicCategory -> R.string.card_back_music_editor_subtitle
+                                isHinglish -> R.string.card_back_editor_subtitle_hi
+                                else -> R.string.card_back_editor_subtitle
+                            }
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = sectionTheme.secondaryText,
@@ -429,7 +444,8 @@ fun CardBackEditorModal(
                 }
             }
 
-            // 1. Seasons (Season 1, Season 2, Season 3...)
+            // 1. Seasons (Season 1, Season 2, Season 3...) — hidden for Music cards
+            if (!isMusicCategory) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = stringResource(R.string.card_back_editor_seasons),
@@ -508,14 +524,21 @@ fun CardBackEditorModal(
                     }
                 }
             }
+            }
 
-            // 2. Episode Counter for Selected Season
+            // 2. Episode / Replay Counter for Selected Season (or Track)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = stringResource(
-                        if (isHinglish) R.string.card_back_editor_episodes_hi else R.string.card_back_editor_episodes,
-                        selectedSeasonTitle
-                    ),
+                    text = if (isMusicCategory) {
+                        stringResource(
+                            if (isHinglish) R.string.card_back_music_editor_plays_hi else R.string.card_back_music_editor_plays
+                        )
+                    } else {
+                        stringResource(
+                            if (isHinglish) R.string.card_back_editor_episodes_hi else R.string.card_back_editor_episodes,
+                            selectedSeasonTitle
+                        )
+                    },
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = sectionTheme.primaryText
                 )
@@ -542,7 +565,11 @@ fun CardBackEditorModal(
                         onClick = { adjustEpisodes(-1) }
                     )
                     Text(
-                        text = stringResource(R.string.card_back_episode_format, activeEpisodeCount),
+                        text = if (isMusicCategory) {
+                            stringResource(R.string.card_back_music_plays_format, activeEpisodeCount)
+                        } else {
+                            stringResource(R.string.card_back_episode_format, activeEpisodeCount)
+                        },
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                         color = sectionTheme.primaryText,
                         textAlign = TextAlign.Center,
@@ -679,7 +706,12 @@ fun CardBackEditorModal(
                     placeholder = {
                         Text(
                             text = stringResource(
-                                if (isHinglish) R.string.card_back_editor_note_hint_hi else R.string.card_back_editor_note_hint
+                                when {
+                                    isMusicCategory && isHinglish -> R.string.card_back_music_editor_note_hint_hi
+                                    isMusicCategory -> R.string.card_back_music_editor_note_hint
+                                    isHinglish -> R.string.card_back_editor_note_hint_hi
+                                    else -> R.string.card_back_editor_note_hint
+                                }
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

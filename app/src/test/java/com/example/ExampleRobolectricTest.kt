@@ -479,8 +479,8 @@ class ExampleRobolectricTest {
         assertEquals(com.example.ui.theme.AnimatedOrangeOutline, animatedTheme.cardOutline)
         assertEquals(com.example.ui.theme.AnimatedOrangeDeepGlow, animatedTheme.cardOutlineSecondary)
         assertEquals(com.example.ui.theme.AnimatedOrange, animatedTheme.accentFill)
-        assertEquals(com.example.ui.theme.MusicMintOutline, musicTheme.cardOutline)
-        assertEquals(com.example.ui.theme.MusicEmerald, musicTheme.accentFill)
+        assertEquals(com.example.ui.theme.MusicLimeOutline, musicTheme.cardOutline)
+        assertEquals(com.example.ui.theme.MusicLime, musicTheme.accentFill)
 
         val vm = createViewModel()
         vm.selectCategory(MediaCategory.SERIES)
@@ -537,7 +537,7 @@ class ExampleRobolectricTest {
         assertEquals(com.example.ui.theme.MovieBlackOutline, movieLight.cardOutline)
         assertEquals(com.example.ui.theme.AnimatedOrangeOutline, animatedLight.cardOutline)
         assertEquals(com.example.ui.theme.AnimatedOrangeDeepGlow, animatedLight.cardOutlineSecondary)
-        assertEquals(com.example.ui.theme.MusicMintOutline, musicLight.cardOutline)
+        assertEquals(com.example.ui.theme.MusicLimeOutline, musicLight.cardOutline)
 
         val vm = createViewModel()
         vm.selectCategory(MediaCategory.SERIES)

@@ -116,6 +116,7 @@ fun SettingsSheet(
     hasMusicNotificationAccess: Boolean = false,
     onMusicNotificationCaptureChange: (Boolean) -> Unit = {},
     onOpenMusicNotificationAccess: () -> Unit = {},
+    onOpenWidgetStudio: () -> Unit = {},
     onExportCards: () -> Unit,
     onImportCards: () -> Unit
 ) {
@@ -624,7 +625,62 @@ fun SettingsSheet(
                     modifier = Modifier.padding(vertical = 14.dp)
                 )
 
-                // 11. Backup & Restore (Export / Import all cards)
+                // 11. Home Screen Aura Widget Preview & Pin
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(sectionTheme.surfaceElevated)
+                        .clickable { onOpenWidgetStudio() }
+                        .padding(16.dp)
+                        .testTag("settings_widget_studio_card"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_widget_title),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                            color = sectionTheme.primaryText
+                        )
+                        Text(
+                            text = stringResource(
+                                if (isHinglish) R.string.settings_widget_subtitle_hi else R.string.settings_widget_subtitle
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = sectionTheme.secondaryText
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clip(CircleShape)
+                            .background(sectionTheme.accentFill)
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (isHinglish) R.string.settings_widget_open_btn_hi else R.string.settings_widget_open_btn
+                            ),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = sectionTheme.onAccentFill,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                HorizontalDivider(
+                    color = sectionTheme.secondaryText.copy(alpha = 0.2f),
+                    modifier = Modifier.padding(vertical = 14.dp)
+                )
+
+                // 12. Backup & Restore (Export / Import all cards)
                 BackupRestoreSection(
                     isHinglish = isHinglish,
                     onExportCards = onExportCards,

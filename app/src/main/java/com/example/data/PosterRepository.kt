@@ -174,6 +174,7 @@ class PosterRepository(private val context: Context) {
                 put("lastDailyPackDay", lastDailyPackDay)
             }
             prefs.edit().putString(KEY_STATE, root.toString()).apply()
+            com.example.widget.MyExpWidgetProvider.requestUpdate(context)
         } catch (_: Exception) {
             // Gracefully ignore storage quota / serialization errors
         }
@@ -930,6 +931,11 @@ class PosterRepository(private val context: Context) {
         val packFreq = runCatching {
             DailyPackFrequency.valueOf(obj.optString("dailyPackFrequency", DailyPackFrequency.EVERY_DAY.name))
         }.getOrDefault(DailyPackFrequency.EVERY_DAY)
+        val widgetAuraStyle = runCatching {
+            com.example.widget.WidgetAuraStyle.valueOf(
+                obj.optString("widgetAuraStyle", com.example.widget.WidgetAuraStyle.PRESTIGE.name)
+            )
+        }.getOrDefault(com.example.widget.WidgetAuraStyle.PRESTIGE)
         return PosterSettings(
             language = language,
             themeMode = themeMode,
@@ -941,7 +947,9 @@ class PosterRepository(private val context: Context) {
             watchingCardSize = size,
             packOnEveryOpen = obj.optBoolean("packOnEveryOpen", false),
             dailyPackFrequency = packFreq,
-            musicNotificationCapture = obj.optBoolean("musicNotificationCapture", true)
+            musicNotificationCapture = obj.optBoolean("musicNotificationCapture", true),
+            widgetAuraStyle = widgetAuraStyle,
+            widgetUseProfileBanner = obj.optBoolean("widgetUseProfileBanner", true)
         )
     }
 
@@ -958,6 +966,8 @@ class PosterRepository(private val context: Context) {
             put("packOnEveryOpen", settings.packOnEveryOpen)
             put("dailyPackFrequency", settings.dailyPackFrequency.name)
             put("musicNotificationCapture", settings.musicNotificationCapture)
+            put("widgetAuraStyle", settings.widgetAuraStyle.name)
+            put("widgetUseProfileBanner", settings.widgetUseProfileBanner)
         }
     }
 

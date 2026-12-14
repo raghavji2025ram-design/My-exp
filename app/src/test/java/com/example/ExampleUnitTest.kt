@@ -359,4 +359,74 @@ class ExampleUnitTest {
         assertEquals(com.example.ui.theme.LightMusicScreenBg, lightMusic.screenBg)
         assertEquals(com.example.ui.theme.LightMusicTint, lightMusic.accentTint)
     }
+
+    @Test
+    fun tasteAuraCalculator_computesAllFiveSectionsGlobalPercentileAndAuraLines() {
+        val emptyAura = com.example.widget.TasteAuraCalculator.calculate(
+            categories = emptyMap(),
+            userProfile = com.example.model.UserProfile(firstName = "Raghav", lastName = "Sharma", isRegistered = true),
+            language = com.example.model.AppLanguage.ENGLISH
+        )
+        assertEquals(0, emptyAura.totalCards)
+        assertEquals(100f, emptyAura.topPercent, 0.01f)
+        assertEquals(com.example.widget.AuraTier.INITIATE, emptyAura.tier)
+        assertEquals(5, emptyAura.sections.size)
+
+        val richCategories = mapOf(
+            MediaCategory.ANIME to CategoryCollection(
+                favorites = listOf(
+                    PosterCard(id = "a1", title = "Attack on Titan", frontPath = "/tmp/a1.jpg", seasonEpisodes = mapOf(1 to 25), rating = 9.5f),
+                    PosterCard(id = "a2", title = "Death Note", frontPath = "/tmp/a2.jpg", seasonEpisodes = mapOf(1 to 37), rating = 9.0f)
+                ),
+                watching = listOf(
+                    PosterCard(id = "a3", title = "Solo Leveling", frontPath = "/tmp/a3.jpg", seasonEpisodes = mapOf(1 to 12))
+                )
+            ),
+            MediaCategory.SERIES to CategoryCollection(
+                favorites = listOf(PosterCard(id = "s1", title = "Dark", frontPath = "/tmp/s1.jpg", seasonEpisodes = mapOf(1 to 26), rating = 9.5f)),
+                watching = listOf(PosterCard(id = "s2", title = "Severance", frontPath = "/tmp/s2.jpg", seasonEpisodes = mapOf(1 to 9)))
+            ),
+            MediaCategory.MOVIE to CategoryCollection(
+                favorites = listOf(PosterCard(id = "m1", title = "Interstellar", frontPath = "/tmp/m1.jpg", rating = 10f)),
+                watching = listOf(PosterCard(id = "m2", title = "Dune: Part Two", frontPath = "/tmp/m2.jpg"))
+            ),
+            MediaCategory.ANIMATED to CategoryCollection(
+                favorites = listOf(PosterCard(id = "an1", title = "Spider-Verse", frontPath = "/tmp/an1.jpg", rating = 9.5f))
+            ),
+            MediaCategory.MUSIC to CategoryCollection(
+                favorites = listOf(PosterCard(id = "mu1", title = "Starboy", frontPath = "/tmp/mu1.jpg", seasonEpisodes = mapOf(1 to 42), rating = 9.0f)),
+                watching = listOf(PosterCard(id = "mu2", title = "Kesariya", frontPath = "/tmp/mu2.jpg", seasonEpisodes = mapOf(1 to 18)))
+            )
+        )
+
+        val richEn = com.example.widget.TasteAuraCalculator.calculate(
+            categories = richCategories,
+            userProfile = com.example.model.UserProfile(firstName = "Raghav", lastName = "Sharma", isRegistered = true),
+            language = com.example.model.AppLanguage.ENGLISH,
+            benchmark = com.example.widget.InternetBenchmarkSnapshot(isLiveSynced = true, globalMeanScore = 7.4f, sampleReferenceTitle = "Attack on Titan")
+        )
+        assertEquals("Raghav Sharma", richEn.displayName)
+        assertEquals(6, richEn.totalFavorites)
+        assertEquals(4, richEn.totalExperience)
+        assertEquals(10, richEn.totalCards)
+        assertEquals(5, richEn.activeSectionsCount)
+        assertTrue(richEn.topPercent in 0.3f..10.0f)
+        assertTrue(richEn.aheadOfPercent > 89f)
+        assertTrue(richEn.auraHeadline.isNotBlank())
+        assertTrue(richEn.isLiveInternetSynced)
+
+        val musicSec = richEn.sections.first { it.category == MediaCategory.MUSIC }
+        assertEquals(1, musicSec.favoritesCount)
+        assertEquals(1, musicSec.experienceCount)
+        assertEquals(60, musicSec.progressCount)
+
+        val richHi = com.example.widget.TasteAuraCalculator.calculate(
+            categories = richCategories,
+            userProfile = com.example.model.UserProfile(firstName = "Raghav", lastName = "Sharma", isRegistered = true),
+            language = com.example.model.AppLanguage.HINGLISH,
+            auraStyle = com.example.widget.WidgetAuraStyle.CONFIDENT
+        )
+        assertTrue(richHi.topPercentLabel.contains("Top"))
+        assertTrue(richHi.globalComparisonLine.contains("internet", ignoreCase = true))
+    }
 }

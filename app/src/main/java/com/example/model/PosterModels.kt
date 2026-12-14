@@ -126,7 +126,9 @@ data class PosterSettings(
     val watchingCardSize: WatchingCardSize = WatchingCardSize.MEDIUM,
     val packOnEveryOpen: Boolean = false,
     val dailyPackFrequency: DailyPackFrequency = DailyPackFrequency.EVERY_DAY,
-    val musicNotificationCapture: Boolean = true
+    val musicNotificationCapture: Boolean = true,
+    val widgetAuraStyle: com.example.widget.WidgetAuraStyle = com.example.widget.WidgetAuraStyle.PRESTIGE,
+    val widgetUseProfileBanner: Boolean = true
 )
 
 data class ToastData(
@@ -289,12 +291,15 @@ data class PosterBoxUiState(
     val userProfile: UserProfile = UserProfile(),
     val isRegisterDialogOpen: Boolean = false,
     val isProfileCardOpen: Boolean = false,
+    val isWidgetStudioOpen: Boolean = false,
     val isSavingProfileCard: Boolean = false,
     val pendingRegisterAvatarPath: String? = null,
     val isProcessingRegisterAvatar: Boolean = false,
     val hasMusicNotificationAccess: Boolean = false,
     val isMusicStreamActive: Boolean = false,
     val detectedNowPlayingLabel: String? = null,
+    val widgetBenchmark: com.example.widget.InternetBenchmarkSnapshot = com.example.widget.InternetBenchmarkSnapshot(),
+    val isSyncingWidgetBenchmark: Boolean = false,
     val activeToast: ToastData? = null
 ) {
     /** Count only real user favorites, never empty placeholder slots. */

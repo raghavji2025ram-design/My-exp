@@ -120,6 +120,8 @@ fun ProfileCardModal(
     onClearBanner: () -> Unit,
     onEditProfile: () -> Unit,
     onSwipeSaveAndShare: () -> Unit,
+    auraSummaryPill: String? = null,
+    onOpenWidgetStudio: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var isBannerPickerOpen by remember(isOpen) { mutableStateOf(false) }
@@ -229,6 +231,8 @@ fun ProfileCardModal(
                         onBannerClick = { isBannerPickerOpen = true },
                         onEditProfile = onEditProfile,
                         onSwipeSaveAndShare = onSwipeSaveAndShare,
+                        auraSummaryPill = auraSummaryPill,
+                        onOpenWidgetStudio = onOpenWidgetStudio,
                         onDismiss = onDismiss
                     )
                 }
@@ -250,6 +254,8 @@ private fun ProfileCardMainContent(
     onBannerClick: () -> Unit,
     onEditProfile: () -> Unit,
     onSwipeSaveAndShare: () -> Unit,
+    auraSummaryPill: String?,
+    onOpenWidgetStudio: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sectionTheme = LocalSectionTheme.current
@@ -549,9 +555,63 @@ private fun ProfileCardMainContent(
             }
         }
 
-        // Pink stats area intentionally omitted as requested by user
+        Spacer(modifier = Modifier.height(12.dp))
 
-        Spacer(modifier = Modifier.height(16.dp))
+        // Compact Aura Rank + Home Screen Widget Launcher Row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(sectionTheme.surfaceElevated)
+                .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.36f), RoundedCornerShape(20.dp))
+                .clickable(onClick = onOpenWidgetStudio)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .testTag("profile_card_open_widget_button"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Star,
+                    contentDescription = null,
+                    tint = sectionTheme.accentTint,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = auraSummaryPill ?: stringResource(R.string.widget_name),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = sectionTheme.primaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = stringResource(
+                        if (isHinglish) R.string.profile_widget_cta_hi else R.string.profile_widget_cta
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = sectionTheme.accentTint,
+                    maxLines = 1
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = null,
+                    tint = sectionTheme.accentTint,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         HorizontalDivider(
             color = sectionTheme.subtleBorder.copy(alpha = 0.6f),

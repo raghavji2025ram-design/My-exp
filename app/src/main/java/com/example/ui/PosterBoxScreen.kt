@@ -132,12 +132,14 @@ import com.example.ui.components.RegisterProfileModal
 import com.example.ui.components.SectionCardBox
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.SwipeToFavorite
+import com.example.ui.components.WidgetStudioModal
 import com.example.ui.theme.CrispText
 import com.example.ui.theme.LocalSectionTheme
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.PosterBoxTheme
 import com.example.ui.theme.SilkLime
 import com.example.ui.theme.SilkPurple
+import com.example.widget.TasteAuraCalculator
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -773,6 +775,7 @@ fun PosterBoxScreen(
             hasMusicNotificationAccess = uiState.hasMusicNotificationAccess,
             onMusicNotificationCaptureChange = viewModel::setMusicNotificationCapture,
             onOpenMusicNotificationAccess = viewModel::openMusicNotificationSettings,
+            onOpenWidgetStudio = viewModel::openWidgetStudio,
             onExportCards = {
                 val timestamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                 exportBackupLauncher.launch("my_exp_backup_$timestamp.zip")
@@ -814,6 +817,56 @@ fun PosterBoxScreen(
             }
         )
 
+        val syncedCategoriesForAura = remember(
+            uiState.activeCategory,
+            uiState.categories,
+            uiState.favorites,
+            uiState.watching,
+            uiState.favoritesCenterIndex,
+            uiState.watchingCenterIndex
+        ) {
+            uiState.categories.toMutableMap().apply {
+                this[uiState.activeCategory] = com.example.model.CategoryCollection(
+                    favorites = uiState.favorites,
+                    watching = uiState.watching,
+                    favoritesCenterIndex = uiState.favoritesCenterIndex,
+                    watchingCenterIndex = uiState.watchingCenterIndex
+                )
+            }
+        }
+        val auraProfile = remember(
+            syncedCategoriesForAura,
+            uiState.userProfile,
+            uiState.settings.language,
+            uiState.settings.widgetAuraStyle,
+            uiState.widgetBenchmark
+        ) {
+            TasteAuraCalculator.calculate(
+                categories = syncedCategoriesForAura,
+                userProfile = uiState.userProfile,
+                language = uiState.settings.language,
+                auraStyle = uiState.settings.widgetAuraStyle,
+                benchmark = uiState.widgetBenchmark
+            )
+        }
+        val resolvedWidgetBannerIsSecret = remember(uiState.userProfile.bannerCardId, uiState.favoriteBannerOptions) {
+            uiState.userProfile.bannerCardId?.let { id ->
+                uiState.favoriteBannerOptions.firstOrNull { it.card.id == id }?.card?.sourceResultId ==
+                    com.example.model.SecretCards.RAGHAV_CARD_ID
+            } == true
+        }
+        val resolvedWidgetBannerPath = remember(
+            uiState.userProfile.bannerCardId,
+            uiState.userProfile.bannerImagePath,
+            uiState.favoriteBannerOptions
+        ) {
+            val fromFav = uiState.userProfile.bannerCardId?.let { id ->
+                uiState.favoriteBannerOptions.firstOrNull { it.card.id == id }?.imagePath
+            }
+            val candidate = fromFav ?: uiState.userProfile.bannerImagePath
+            candidate?.takeIf { File(it).exists() }
+        }
+
         // Registered user Profile Card with Favorites banner & Swipe to Save & Share
         val shareChooserTitle = stringResource(R.string.share_profile_card_chooser)
         val shareLinkText = stringResource(R.string.share_profile_card_text)
@@ -848,7 +901,29 @@ fun PosterBoxScreen(
                     }
                 }
             },
+            auraSummaryPill = "${auraProfile.topPercentLabel} • ${auraProfile.tierBadge}",
+            onOpenWidgetStudio = viewModel::openWidgetStudio,
             onDismiss = viewModel::closeProfileCard
+        )
+
+        // Interactive Home Screen Widget Preview & Pin Studio
+        WidgetStudioModal(
+            isOpen = uiState.isWidgetStudioOpen,
+            userProfile = uiState.userProfile,
+            auraProfile = auraProfile,
+            benchmark = uiState.widgetBenchmark,
+            resolvedBannerPath = resolvedWidgetBannerPath,
+            resolvedBannerIsSecret = resolvedWidgetBannerIsSecret,
+            settings = uiState.settings,
+            isSyncingBenchmark = uiState.isSyncingWidgetBenchmark,
+            isHinglish = isHinglish,
+            reducedMotion = reducedMotion,
+            onSelectAuraStyle = viewModel::setWidgetAuraStyle,
+            onToggleUseBanner = viewModel::setWidgetUseProfileBanner,
+            onSyncLiveBenchmark = viewModel::syncWidgetBenchmarkNow,
+            onPinHomeWidget = viewModel::pinHomeWidget,
+            onSelectCategory = viewModel::selectCategory,
+            onDismiss = viewModel::closeWidgetStudio
         )
 
         // First-launch / editable profile registration modal

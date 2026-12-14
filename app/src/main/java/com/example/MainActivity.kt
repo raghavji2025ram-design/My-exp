@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
-        handleIncomingShareIntent(intent)
+        handleIncomingIntent(intent)
         setContent {
             PosterBoxScreen(viewModel = posterViewModel)
         }
@@ -32,11 +32,20 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingShareIntent(intent)
+        handleIncomingIntent(intent)
     }
 
-    private fun handleIncomingShareIntent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND) return
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val widgetCategoryName = intent.getStringExtra(com.example.widget.MyExpWidgetProvider.EXTRA_OPEN_CATEGORY)
+        if (!widgetCategoryName.isNullOrBlank()) {
+            runCatching { com.example.model.MediaCategory.valueOf(widgetCategoryName) }
+                .getOrNull()
+                ?.let { category ->
+                    posterViewModel.selectCategory(category)
+                }
+        }
+        if (intent.action != Intent.ACTION_SEND) return
         if (intent.type != "text/plain") return
         val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
             ?: intent.getStringExtra(Intent.EXTRA_SUBJECT)

@@ -352,4 +352,53 @@
     <string name="card_back_music_editor_plays_hi">Kitni Baar Suna</string>
     <string name="card_back_music_editor_note_hint">Artist, album, vibe…</string>
     <string name="card_back_music_editor_note_hint_hi">Jaise: Late night repeat, best vibe…</string>
+
+    <!-- Home Screen Aura Widget System -->
+    <string name="widget_name">MY EXP Aura Card</string>
+    <string name="widget_description">Shows your Profile Picture, Name, all 5 Experience sections, Global Internet Taste Percentile, and Aura rank.</string>
+    <string name="widget_default_top_pill">Top 100%</string>
+    <string name="widget_default_handle_tier">\@myexp • Signal On</string>
+    <string name="widget_default_cards_count">0 Cards</string>
+    <string name="widget_default_compare">Global Taste Index Ready</string>
+    <string name="widget_default_aura_line">5 worlds. 1 signature vault. Zero filler.</string>
+    <string name="widget_label_anime">ANIME</string>
+    <string name="widget_label_series">SERIES</string>
+    <string name="widget_label_movie">MOVIE</string>
+    <string name="widget_label_animated">ANIM</string>
+    <string name="widget_label_music">MUSIC</string>
+
+    <!-- In-App Widget Studio & Pin Flow -->
+    <string name="profile_widget_cta">Home Widget</string>
+    <string name="profile_widget_cta_hi">Widget Lagao</string>
+    <string name="widget_studio_title">Home Screen Widget</string>
+    <string name="widget_studio_title_hi">Home Screen Widget</string>
+    <string name="widget_studio_subtitle">Profile-inspired Aura Card with all 5 sections &amp; live global rank</string>
+    <string name="widget_studio_subtitle_hi">Profile Card jaisa Widget — sabhi 5 sections, global % rank aur high-aura lines ke saath</string>
+    <string name="widget_style_label">Aura Voice</string>
+    <string name="widget_style_label_hi">Aura Andaaz</string>
+    <string name="widget_style_prestige">Prestige</string>
+    <string name="widget_style_confident">Confident</string>
+    <string name="widget_style_poetic">Poetic</string>
+    <string name="widget_banner_toggle">Use Profile Banner Art</string>
+    <string name="widget_banner_toggle_hi">Profile Banner Photo Lagao</string>
+    <string name="widget_benchmark_title">Internet Taste Comparison</string>
+    <string name="widget_benchmark_title_hi">Internet Data Comparison</string>
+    <string name="widget_benchmark_live">Live Web Synced</string>
+    <string name="widget_benchmark_cached">Global Index Model</string>
+    <string name="widget_sync_now">Sync Live</string>
+    <string name="widget_sync_now_hi">Live Check</string>
+    <string name="widget_pin_button">Add Widget to Home Screen</string>
+    <string name="widget_pin_button_hi">Home Screen Par Widget Lagao</string>
+    <string name="toast_widget_pinned">Widget ready — confirm on your Home Screen</string>
+    <string name="toast_widget_pinned_hi">Widget ready hai — Home Screen par Add dabao</string>
+    <string name="toast_widget_manual_hint">Long-press your Home Screen → Widgets → MY EXP Aura Card</string>
+    <string name="toast_widget_manual_hint_hi">Home Screen par long-press karo → Widgets → MY EXP Aura Card chuno</string>
+    <string name="toast_widget_synced">Synced with Global Taste Index</string>
+    <string name="toast_widget_synced_hi">Global Internet Taste Index se compare ho gaya</string>
+    <string name="cd_close_widget_studio">Close home widget preview</string>
+    <string name="settings_widget_title">Home Screen Widget</string>
+    <string name="settings_widget_subtitle">Pin your Aura Profile widget with all 5 sections &amp; Top % rank</string>
+    <string name="settings_widget_subtitle_hi">Apni PFP, Naam, sabhi 5 section ka data aur Global Top % widget Home Screen par lagao</string>
+    <string name="settings_widget_open_btn">Preview &amp; Pin</string>
+    <string name="settings_widget_open_btn_hi">Dekho &amp; Lagao</string>
 </resources>

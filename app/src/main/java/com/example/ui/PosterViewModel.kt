@@ -94,6 +94,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             MusicPlaybackMonitor.requestListenerRebindIfNeeded(appContext)
             MusicPlaybackMonitor.syncFromActiveMediaSessions(appContext)
         }
+        val loadedBenchmark = com.example.widget.InternetTasteBenchmarkService.loadCachedBenchmark(appContext)
         _uiState.value = PosterBoxUiState(
             activeCategory = startCategory,
             categories = loaded.categories,
@@ -109,7 +110,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             isRegisterDialogOpen = shouldPromptFirstRegister,
             pendingRegisterAvatarPath = loaded.userProfile.avatarPath,
             hasMusicNotificationAccess = musicAccess,
-            isMusicStreamActive = musicActive
+            isMusicStreamActive = musicActive,
+            widgetBenchmark = loadedBenchmark
         )
         if (packDecision.packedCategories != loaded.packedCategories ||
             packDecision.packReason != loaded.packReason ||
@@ -121,6 +123,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         pruneUnusedFiles()
         startAutoRotateLoop()
         startMusicPlaybackObserver()
+        refreshWidgetBenchmark(force = false)
     }
 
     private fun startMusicPlaybackObserver() {
@@ -925,6 +928,107 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 pendingRegisterAvatarPath = state.userProfile.avatarPath,
                 isProcessingRegisterAvatar = false
             )
+        }
+    }
+
+    fun openWidgetStudio() {
+        _uiState.update { state ->
+            state.copy(
+                isWidgetStudioOpen = true,
+                isProfileCardOpen = false,
+                isSettingsOpen = false,
+                isCategoryMenuOpen = false
+            )
+        }
+        refreshWidgetBenchmark(force = false)
+    }
+
+    fun closeWidgetStudio() {
+        _uiState.update { it.copy(isWidgetStudioOpen = false) }
+    }
+
+    fun setWidgetAuraStyle(style: com.example.widget.WidgetAuraStyle) {
+        updateSettings { it.copy(widgetAuraStyle = style) }
+        playCardScrollIfEnabled()
+    }
+
+    fun setWidgetUseProfileBanner(useBanner: Boolean) {
+        updateSettings { it.copy(widgetUseProfileBanner = useBanner) }
+    }
+
+    fun syncWidgetBenchmarkNow() {
+        refreshWidgetBenchmark(force = true, notifyUser = true)
+    }
+
+    fun pinHomeWidget() {
+        val appContext = getApplication<Application>().applicationContext
+        val manager = android.appwidget.AppWidgetManager.getInstance(appContext)
+        val provider = android.content.ComponentName(
+            appContext,
+            com.example.widget.MyExpWidgetProvider::class.java
+        )
+        val supported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+            manager.isRequestPinAppWidgetSupported
+        if (supported && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val callbackIntent = android.content.Intent(appContext, com.example.MainActivity::class.java)
+            val successCallback = android.app.PendingIntent.getActivity(
+                appContext,
+                950,
+                callbackIntent,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+            val requested = runCatching {
+                manager.requestPinAppWidget(provider, null, successCallback)
+            }.getOrDefault(false)
+            if (requested) {
+                com.example.widget.MyExpWidgetProvider.requestUpdate(appContext)
+                playSwipeToFavoriteIfEnabled()
+                showToast(
+                    getLocalizedString(
+                        R.string.toast_widget_pinned,
+                        R.string.toast_widget_pinned_hi
+                    )
+                )
+                return
+            }
+        }
+        showToast(
+            getLocalizedString(
+                R.string.toast_widget_manual_hint,
+                R.string.toast_widget_manual_hint_hi
+            )
+        )
+    }
+
+    private fun refreshWidgetBenchmark(force: Boolean, notifyUser: Boolean = false) {
+        if (_uiState.value.isSyncingWidgetBenchmark) return
+        val appContext = getApplication<Application>().applicationContext
+        val syncedCategories = buildSyncedCategories(_uiState.value)
+        viewModelScope.launch {
+            if (notifyUser) {
+                _uiState.update { it.copy(isSyncingWidgetBenchmark = true) }
+            }
+            val updated = com.example.widget.InternetTasteBenchmarkService.syncIfStaleOrForced(
+                context = appContext,
+                categories = syncedCategories,
+                forceRefresh = force
+            )
+            _uiState.update {
+                it.copy(
+                    widgetBenchmark = updated,
+                    isSyncingWidgetBenchmark = false
+                )
+            }
+            com.example.widget.MyExpWidgetProvider.requestUpdate(appContext)
+            if (notifyUser) {
+                playCardScrollIfEnabled()
+                showToast(
+                    getLocalizedString(
+                        R.string.toast_widget_synced,
+                        R.string.toast_widget_synced_hi
+                    )
+                )
+            }
         }
     }
 

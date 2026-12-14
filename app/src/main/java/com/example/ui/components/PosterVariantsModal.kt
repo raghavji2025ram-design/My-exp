@@ -254,6 +254,7 @@ fun PosterVariantsModal(
                     ) { index, variant ->
                         VariantPosterTile(
                             variant = variant,
+                            aspectRatio = activeTarget.category.cardAspectRatio,
                             isSelected = variant.posterUrl == selectedVariantUrl,
                             reducedMotion = reducedMotion,
                             testTag = "variant_card_$index",
@@ -286,6 +287,7 @@ fun PosterVariantsModal(
 @Composable
 private fun VariantPosterTile(
     variant: PosterVariant,
+    aspectRatio: Float = 2f / 3f,
     isSelected: Boolean,
     reducedMotion: Boolean,
     testTag: String,
@@ -306,7 +308,7 @@ private fun VariantPosterTile(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(2f / 3f)
+            .aspectRatio(aspectRatio)
             .clip(VariantTileShape)
             .background(ObsidianBackground)
             .border(

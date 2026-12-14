@@ -94,6 +94,7 @@ class MediaNewsService {
                                 MediaCategory.SERIES -> fetchSeriesDetails(cleanTitle, sourceResultId)
                                 MediaCategory.MOVIE -> fetchMovieDetails(cleanTitle, releaseYear)
                                 MediaCategory.ANIMATED -> fetchAnimatedDetails(cleanTitle, sourceResultId, releaseYear)
+                                MediaCategory.MUSIC -> fetchMusicDetails(cleanTitle, releaseYear)
                             }
                         }
                     }
@@ -576,6 +577,73 @@ class MediaNewsService {
         }
     }
 
+    private suspend fun fetchMusicDetails(
+        title: String,
+        releaseYear: String?
+    ): ReleaseDetails? = coroutineScope {
+        val itunesDef = async {
+            withBoundedIo<JSONObject?>(2_600L, null) {
+                val encoded = URLEncoder.encode(title, "UTF-8")
+                val body = httpGet("https://itunes.apple.com/search?term=$encoded&media=music&entity=song&limit=6")
+                val arr = JSONObject(body).optJSONArray("results") ?: return@withBoundedIo null
+                val targetNorm = normalizeTitle(title)
+                var best: JSONObject? = arr.optJSONObject(0)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val norm = normalizeTitle(obj.optString("trackName"))
+                    if (norm == targetNorm) {
+                        best = obj
+                        break
+                    }
+                }
+                best
+            }
+        }
+        val wikiDef = async {
+            withBoundedIo<String?>(2_400L, null) {
+                fetchWikipediaOverview("$title song artist".trim())
+            }
+        }
+
+        val trackObj = itunesDef.await()
+        val wikiOverview = wikiDef.await()
+        if (trackObj == null && wikiOverview == null) return@coroutineScope null
+
+        val rawRelease = trackObj?.optString("releaseDate")?.takeIf { it.length >= 10 }?.substring(0, 10)
+        val releaseDateLabel = rawRelease?.let(::formatIsoDate)
+            ?: releaseYear?.takeIf { it.isNotBlank() }
+            ?: "Single / Track"
+        val artist = trackObj?.optString("artistName")?.takeIf { it.isNotBlank() }
+        val album = trackObj?.optString("collectionName")?.takeIf { it.isNotBlank() }
+        val genre = trackObj?.optString("primaryGenreName")?.takeIf { it.isNotBlank() }
+        val durationMs = trackObj?.optLong("trackTimeMillis", 0L) ?: 0L
+        val durationLabel = if (durationMs > 1_000L) {
+            val totalSec = (durationMs / 1000L).toInt()
+            val m = totalSec / 60
+            val s = totalSec % 60
+            String.format(Locale.US, "%d:%02d", m, s)
+        } else {
+            null
+        }
+        val scheduleOrRuntimeLabel = listOfNotNull(artist, album, genre, durationLabel)
+            .joinToString(" • ")
+            .ifBlank { null }
+        val squareArtwork = trackObj?.optString("artworkUrl100")
+            ?.replace("http://", "https://")
+            ?.replace(Regex("\\d+x\\d+bb"), "600x600bb")
+            ?.takeIf { it.startsWith("https://") }
+
+        ReleaseDetails(
+            statusLabel = "Music Track",
+            releaseDateLabel = releaseDateLabel,
+            nextEpisodeLabel = album?.let { "Album: $it" },
+            nextEpisodeCountdown = durationLabel,
+            scheduleOrRuntimeLabel = scheduleOrRuntimeLabel,
+            overview = wikiOverview?.let(::cleanPlainText)?.take(320)?.takeIf { it.isNotBlank() },
+            resolvedPosterUrl = squareArtwork
+        )
+    }
+
     private fun fetchWikipediaOverview(searchTerm: String): String? {
         val encSearch = URLEncoder.encode(searchTerm, "UTF-8")
         val searchJson = httpGet(
@@ -634,6 +702,7 @@ class MediaNewsService {
             MediaCategory.SERIES -> "series news OR season OR episode release date"
             MediaCategory.MOVIE -> "movie news OR release date OR update"
             MediaCategory.ANIMATED -> "animated news OR release date"
+            MediaCategory.MUSIC -> "song OR album OR music release OR tour"
         }
         val fullQuery = "\"$title\" $querySuffix"
         val encoded = URLEncoder.encode(fullQuery, "UTF-8")
@@ -737,6 +806,7 @@ class MediaNewsService {
         MediaCategory.SERIES -> "Series"
         MediaCategory.MOVIE -> "Movie"
         MediaCategory.ANIMATED -> "Animated"
+        MediaCategory.MUSIC -> "Music"
     }
 
     private fun formatFuzzyDate(dateObj: JSONObject?): String? {
@@ -814,18 +884,28 @@ class MediaNewsService {
         }
     }
 
-    private fun cleanPlainText(raw: String): String {
-        return raw
-            .replace(HTML_TAG_REGEX, " ")
-            .replace("&amp;", "&")
-            .replace("&quot;", "\"")
-            .replace("&#39;", "'")
-            .replace("&apos;", "'")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&nbsp;", " ")
-            .replace(WHITESPACE_REGEX, " ")
-            .trim()
+    internal fun cleanPlainText(raw: String): String {
+        val noTags = raw.replace(HTML_TAG_REGEX, " ")
+        val decoded = HTML_ENTITY_REGEX.replace(noTags) { match ->
+            val token = match.groupValues[1]
+            when {
+                token.startsWith("#x", ignoreCase = true) -> {
+                    val cp = token.substring(2).toIntOrNull(16)
+                    decodeCodePoint(cp) ?: match.value
+                }
+                token.startsWith("#") -> {
+                    val cp = token.substring(1).toIntOrNull(10)
+                    decodeCodePoint(cp) ?: match.value
+                }
+                else -> NAMED_HTML_ENTITIES[token.lowercase(Locale.US)] ?: match.value
+            }
+        }
+        return decoded.replace(WHITESPACE_REGEX, " ").trim()
+    }
+
+    private fun decodeCodePoint(codePoint: Int?): String? {
+        if (codePoint == null || codePoint <= 0 || !Character.isValidCodePoint(codePoint)) return null
+        return String(Character.toChars(codePoint))
     }
 
     private fun normalizeTitle(value: String): String {
@@ -897,6 +977,22 @@ class MediaNewsService {
         private const val WIKIMEDIA_USER_AGENT =
             "MyExpAndroid/1.1 (https://github.com/raghavji2025ram-design/Cardley)"
         private val HTML_TAG_REGEX = Regex("<[^>]+>")
+        private val HTML_ENTITY_REGEX = Regex("&(#\\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);")
+        private val NAMED_HTML_ENTITIES = mapOf(
+            "amp" to "&",
+            "quot" to "\"",
+            "apos" to "'",
+            "lt" to "<",
+            "gt" to ">",
+            "nbsp" to " ",
+            "rsquo" to "’",
+            "lsquo" to "‘",
+            "rdquo" to "”",
+            "ldquo" to "“",
+            "mdash" to "—",
+            "ndash" to "–",
+            "hellip" to "…"
+        )
         private val WHITESPACE_REGEX = Regex("\\s+")
     }
 }

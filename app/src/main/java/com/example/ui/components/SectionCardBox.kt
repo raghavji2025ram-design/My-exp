@@ -14,7 +14,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -106,11 +108,10 @@ fun SectionCardBox(
 
     val activeCol = categories[activeCategory] ?: CategoryCollection()
     val favCount = activeCol.favorites.count { !it.isPlaceholder }
-    val expCount = activeCol.watching.count {
+    val realExpCount = activeCol.watching.count {
         !it.isPlaceholder && (it.frontPath != null || it.backPath != null || it.title.isNotBlank())
-    }.let { realExp ->
-        if (realExp > 0) realExp else activeCol.watching.size
     }
+    val expCount = if (realExpCount > 0 || favCount > 0) realExpCount else activeCol.watching.size
     val totalCount = favCount + expCount
 
     var isUnboxing by remember(activeCategory) { mutableStateOf(false) }
@@ -160,6 +161,7 @@ fun SectionCardBox(
         MediaCategory.SERIES -> stringResource(R.string.category_series)
         MediaCategory.MOVIE -> stringResource(R.string.category_movie)
         MediaCategory.ANIMATED -> stringResource(R.string.category_animated)
+        MediaCategory.MUSIC -> stringResource(R.string.category_music)
     }
 
     val reasonBadge = when (packReason) {
@@ -414,7 +416,7 @@ fun SectionCardBox(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 14.dp, vertical = 18.dp),
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -508,6 +510,9 @@ fun SectionCardBox(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -518,6 +523,7 @@ fun SectionCardBox(
                                     MediaCategory.SERIES -> stringResource(R.string.category_series)
                                     MediaCategory.MOVIE -> stringResource(R.string.category_movie)
                                     MediaCategory.ANIMATED -> stringResource(R.string.category_animated)
+                                    MediaCategory.MUSIC -> stringResource(R.string.category_music)
                                 }
                                 Box(
                                     modifier = Modifier

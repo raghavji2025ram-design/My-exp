@@ -704,6 +704,7 @@ private fun FavoriteBannerPickerContent(
                             MediaCategory.SERIES -> R.string.category_series
                             MediaCategory.MOVIE -> R.string.category_movie
                             MediaCategory.ANIMATED -> R.string.category_animated
+                            MediaCategory.MUSIC -> R.string.category_music
                         }
                     )
                     Column(

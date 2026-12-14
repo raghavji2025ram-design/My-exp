@@ -29,6 +29,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -108,6 +110,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
@@ -150,7 +155,20 @@ fun PosterBoxScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val isHinglish = uiState.settings.language == AppLanguage.HINGLISH
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshMusicNotificationAccess()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val reducedMotion = remember(context) {
         try {
@@ -418,6 +436,7 @@ fun PosterBoxScreen(
                             MediaCategory.SERIES -> R.drawable.series_favorite_card_default_bg
                             MediaCategory.MOVIE -> R.drawable.movie_favorite_card_default_bg
                             MediaCategory.ANIMATED -> R.drawable.animated_favorite_card_default_bg
+                            MediaCategory.MUSIC -> R.drawable.img_music_favorite_bg_1797228675584
                         }
 
                         Carousel(
@@ -426,6 +445,7 @@ fun PosterBoxScreen(
                             isCenterFlipped = uiState.isFavoritesCenterFlipped,
                             style = CarouselStyle.FANNED,
                             heightFraction = 0.80f,
+                            aspectRatio = uiState.activeCategory.cardAspectRatio,
                             enableSideBlur = uiState.settings.sideCardsBlur,
                             defaultBackgroundResId = favoritesDefaultBgResId,
                             reducedMotion = reducedMotion,
@@ -496,6 +516,7 @@ fun PosterBoxScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .height(34.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -503,6 +524,69 @@ fun PosterBoxScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = sectionTheme.primaryText
                     )
+
+                    if (uiState.activeCategory == MediaCategory.MUSIC) {
+                        val syncPillLabel = when {
+                            !uiState.hasMusicNotificationAccess -> stringResource(
+                                if (isHinglish) R.string.music_allow_access_hi else R.string.music_allow_access
+                            )
+                            uiState.settings.musicNotificationCapture -> stringResource(
+                                if (isHinglish) R.string.music_sync_ready_hi else R.string.music_sync_ready
+                            )
+                            else -> stringResource(
+                                if (isHinglish) R.string.music_sync_paused_hi else R.string.music_sync_paused
+                            )
+                        }
+                        val syncCd = stringResource(R.string.cd_music_sync_pill)
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable {
+                                    if (!uiState.hasMusicNotificationAccess) {
+                                        viewModel.openMusicNotificationSettings()
+                                    } else {
+                                        viewModel.syncCurrentPlayingMusicNow(showEmptyFeedback = true)
+                                    }
+                                }
+                                .semantics { contentDescription = syncCd }
+                                .testTag("music_sync_status_button"),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(28.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (!uiState.hasMusicNotificationAccess) sectionTheme.accentFill
+                                        else sectionTheme.panelBg
+                                    )
+                                    .border(
+                                        1.dp,
+                                        sectionTheme.accentTint.copy(
+                                            alpha = if (uiState.settings.musicNotificationCapture) 0.55f else 0.25f
+                                        ),
+                                        CircleShape
+                                    )
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_music_note),
+                                    contentDescription = null,
+                                    tint = if (!uiState.hasMusicNotificationAccess) sectionTheme.onAccentFill else sectionTheme.accentTint,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = syncPillLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (!uiState.hasMusicNotificationAccess) sectionTheme.onAccentFill else sectionTheme.primaryText,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(2.dp))
@@ -515,8 +599,18 @@ fun PosterBoxScreen(
                 ) {
                     if (uiState.watching.isEmpty()) {
                         WatchingEmptyState(
+                            iconResId = if (uiState.activeCategory == MediaCategory.MUSIC) {
+                                R.drawable.ic_music_note
+                            } else {
+                                R.drawable.ic_local_movies
+                            },
                             message = stringResource(
-                                if (isHinglish) R.string.empty_watching_message_hi else R.string.empty_watching_message
+                                when {
+                                    uiState.activeCategory == MediaCategory.MUSIC && isHinglish -> R.string.empty_watching_music_message_hi
+                                    uiState.activeCategory == MediaCategory.MUSIC -> R.string.empty_watching_music_message
+                                    isHinglish -> R.string.empty_watching_message_hi
+                                    else -> R.string.empty_watching_message
+                                }
                             )
                         )
                     } else {
@@ -537,6 +631,7 @@ fun PosterBoxScreen(
                             MediaCategory.SERIES -> R.drawable.series_watching_card_default_bg
                             MediaCategory.MOVIE -> R.drawable.movie_watching_card_default_bg
                             MediaCategory.ANIMATED -> R.drawable.animated_watching_card_default_bg
+                            MediaCategory.MUSIC -> R.drawable.img_music_watching_bg_1797228676866
                         }
 
                         Carousel(
@@ -545,6 +640,7 @@ fun PosterBoxScreen(
                             isCenterFlipped = uiState.isWatchingCenterFlipped,
                             style = CarouselStyle.STANDARD,
                             heightFraction = uiState.settings.watchingCardSize.heightFraction,
+                            aspectRatio = uiState.activeCategory.cardAspectRatio,
                             enableSideBlur = uiState.settings.sideCardsBlur,
                             defaultBackgroundResId = watchingDefaultBgResId,
                             reducedMotion = reducedMotion,
@@ -640,6 +736,9 @@ fun PosterBoxScreen(
             onWatchingCardSizeChange = viewModel::setWatchingCardSize,
             onPackOnEveryOpenChange = viewModel::setPackOnEveryOpen,
             onDailyPackFrequencyChange = viewModel::setDailyPackFrequency,
+            hasMusicNotificationAccess = uiState.hasMusicNotificationAccess,
+            onMusicNotificationCaptureChange = viewModel::setMusicNotificationCapture,
+            onOpenMusicNotificationAccess = viewModel::openMusicNotificationSettings,
             onExportCards = {
                 val timestamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                 exportBackupLauncher.launch("my_exp_backup_$timestamp.zip")
@@ -880,8 +979,10 @@ private fun PosterBoxHeader(
                 exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(140))
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CategoryOptionButton(
@@ -890,7 +991,6 @@ private fun PosterBoxHeader(
                         hasPackedBox = MediaCategory.ANIME in packedCategories,
                         enabled = isMenuOpen,
                         testTag = "category_button_anime",
-                        modifier = Modifier.weight(1f),
                         onClick = { onSelectCategory(MediaCategory.ANIME) }
                     )
                     CategoryOptionButton(
@@ -899,7 +999,6 @@ private fun PosterBoxHeader(
                         hasPackedBox = MediaCategory.SERIES in packedCategories,
                         enabled = isMenuOpen,
                         testTag = "category_button_series",
-                        modifier = Modifier.weight(1f),
                         onClick = { onSelectCategory(MediaCategory.SERIES) }
                     )
                     CategoryOptionButton(
@@ -908,7 +1007,6 @@ private fun PosterBoxHeader(
                         hasPackedBox = MediaCategory.MOVIE in packedCategories,
                         enabled = isMenuOpen,
                         testTag = "category_button_movie",
-                        modifier = Modifier.weight(1f),
                         onClick = { onSelectCategory(MediaCategory.MOVIE) }
                     )
                     CategoryOptionButton(
@@ -917,8 +1015,15 @@ private fun PosterBoxHeader(
                         hasPackedBox = MediaCategory.ANIMATED in packedCategories,
                         enabled = isMenuOpen,
                         testTag = "category_button_animated",
-                        modifier = Modifier.weight(1.34f),
                         onClick = { onSelectCategory(MediaCategory.ANIMATED) }
+                    )
+                    CategoryOptionButton(
+                        label = stringResource(R.string.category_music),
+                        isSelected = activeCategory == MediaCategory.MUSIC,
+                        hasPackedBox = MediaCategory.MUSIC in packedCategories,
+                        enabled = isMenuOpen,
+                        testTag = "category_button_music",
+                        onClick = { onSelectCategory(MediaCategory.MUSIC) }
                     )
                 }
             }
@@ -1056,13 +1161,13 @@ private fun CategoryOptionButton(
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .widthIn(min = 54.dp)
                 .height(38.dp)
                 .clip(CircleShape)
                 .background(containerColor)
                 .border(1.dp, borderColor, CircleShape)
                 .indication(optionInteractionSource, ripple())
-                .padding(horizontal = 3.dp),
+                .padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             Row(
@@ -1245,7 +1350,10 @@ private fun FavoritesEmptyState(message: String) {
 }
 
 @Composable
-private fun WatchingEmptyState(message: String) {
+private fun WatchingEmptyState(
+    message: String,
+    iconResId: Int = R.drawable.ic_local_movies
+) {
     val sectionTheme = LocalSectionTheme.current
     Column(
         modifier = Modifier
@@ -1260,7 +1368,7 @@ private fun WatchingEmptyState(message: String) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Icon(
-            painter = painterResource(R.drawable.ic_local_movies),
+            painter = painterResource(iconResId),
             contentDescription = null,
             tint = sectionTheme.accentTint,
             modifier = Modifier.size(32.dp)

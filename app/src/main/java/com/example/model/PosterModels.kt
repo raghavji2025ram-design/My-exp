@@ -125,7 +125,8 @@ data class PosterSettings(
     val soundEffects: Boolean = true,
     val watchingCardSize: WatchingCardSize = WatchingCardSize.MEDIUM,
     val packOnEveryOpen: Boolean = false,
-    val dailyPackFrequency: DailyPackFrequency = DailyPackFrequency.EVERY_DAY
+    val dailyPackFrequency: DailyPackFrequency = DailyPackFrequency.EVERY_DAY,
+    val musicNotificationCapture: Boolean = true
 )
 
 data class ToastData(
@@ -137,7 +138,11 @@ enum class MediaCategory {
     ANIME,
     SERIES,
     MOVIE,
-    ANIMATED
+    ANIMATED,
+    MUSIC;
+
+    val cardAspectRatio: Float
+        get() = if (this == MUSIC) 1f else 2f / 3f
 }
 
 data class CategoryCollection(
@@ -287,6 +292,8 @@ data class PosterBoxUiState(
     val isSavingProfileCard: Boolean = false,
     val pendingRegisterAvatarPath: String? = null,
     val isProcessingRegisterAvatar: Boolean = false,
+    val hasMusicNotificationAccess: Boolean = false,
+    val detectedNowPlayingLabel: String? = null,
     val activeToast: ToastData? = null
 ) {
     /** Count only real user favorites, never empty placeholder slots. */

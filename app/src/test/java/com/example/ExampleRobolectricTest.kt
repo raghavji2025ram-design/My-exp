@@ -467,6 +467,7 @@ class ExampleRobolectricTest {
         val seriesTheme = com.example.ui.theme.sectionThemeFor(MediaCategory.SERIES)
         val movieTheme = com.example.ui.theme.sectionThemeFor(MediaCategory.MOVIE)
         val animatedTheme = com.example.ui.theme.sectionThemeFor(MediaCategory.ANIMATED)
+        val musicTheme = com.example.ui.theme.sectionThemeFor(MediaCategory.MUSIC)
 
         assertEquals(com.example.ui.theme.AnimeSkyOutlineLight, animeTheme.cardOutline)
         assertEquals(com.example.ui.theme.AnimeSkyOutlineDeep, animeTheme.cardOutlineSecondary)
@@ -478,6 +479,8 @@ class ExampleRobolectricTest {
         assertEquals(com.example.ui.theme.AnimatedOrangeOutline, animatedTheme.cardOutline)
         assertEquals(com.example.ui.theme.AnimatedOrangeDeepGlow, animatedTheme.cardOutlineSecondary)
         assertEquals(com.example.ui.theme.AnimatedOrange, animatedTheme.accentFill)
+        assertEquals(com.example.ui.theme.MusicMintOutline, musicTheme.cardOutline)
+        assertEquals(com.example.ui.theme.MusicEmerald, musicTheme.accentFill)
 
         val vm = createViewModel()
         vm.selectCategory(MediaCategory.SERIES)
@@ -495,6 +498,11 @@ class ExampleRobolectricTest {
         assertFalse(vm.uiState.value.settings.soundEffects)
         assertEquals(WatchingCardSize.LARGE, vm.uiState.value.settings.watchingCardSize)
 
+        vm.selectCategory(MediaCategory.MUSIC)
+        assertEquals(AppLanguage.HINGLISH, vm.uiState.value.settings.language)
+        assertFalse(vm.uiState.value.settings.soundEffects)
+        assertEquals(WatchingCardSize.LARGE, vm.uiState.value.settings.watchingCardSize)
+
         vm.selectCategory(MediaCategory.ANIME)
         assertEquals(AppLanguage.HINGLISH, vm.uiState.value.settings.language)
         assertFalse(vm.uiState.value.settings.soundEffects)
@@ -507,18 +515,21 @@ class ExampleRobolectricTest {
         val seriesLight = com.example.ui.theme.sectionThemeFor(MediaCategory.SERIES, AppThemeMode.LIGHT)
         val movieLight = com.example.ui.theme.sectionThemeFor(MediaCategory.MOVIE, AppThemeMode.LIGHT)
         val animatedLight = com.example.ui.theme.sectionThemeFor(MediaCategory.ANIMATED, AppThemeMode.LIGHT)
+        val musicLight = com.example.ui.theme.sectionThemeFor(MediaCategory.MUSIC, AppThemeMode.LIGHT)
         val animeDark = com.example.ui.theme.sectionThemeFor(MediaCategory.ANIME, AppThemeMode.DARK)
 
         assertTrue(animeLight.isLight)
         assertTrue(seriesLight.isLight)
         assertTrue(movieLight.isLight)
         assertTrue(animatedLight.isLight)
+        assertTrue(musicLight.isLight)
         assertFalse(animeDark.isLight)
 
         assertEquals(com.example.ui.theme.LightAnimeScreenBg, animeLight.screenBg)
         assertEquals(com.example.ui.theme.LightSeriesScreenBg, seriesLight.screenBg)
         assertEquals(com.example.ui.theme.LightMovieScreenBg, movieLight.screenBg)
         assertEquals(com.example.ui.theme.LightAnimatedScreenBg, animatedLight.screenBg)
+        assertEquals(com.example.ui.theme.LightMusicScreenBg, musicLight.screenBg)
 
         assertEquals(com.example.ui.theme.AnimeSkyOutlineLight, animeLight.cardOutline)
         assertEquals(com.example.ui.theme.AnimeSkyOutlineDeep, animeLight.cardOutlineSecondary)
@@ -526,12 +537,16 @@ class ExampleRobolectricTest {
         assertEquals(com.example.ui.theme.MovieBlackOutline, movieLight.cardOutline)
         assertEquals(com.example.ui.theme.AnimatedOrangeOutline, animatedLight.cardOutline)
         assertEquals(com.example.ui.theme.AnimatedOrangeDeepGlow, animatedLight.cardOutlineSecondary)
+        assertEquals(com.example.ui.theme.MusicMintOutline, musicLight.cardOutline)
 
         val vm = createViewModel()
         vm.selectCategory(MediaCategory.SERIES)
         vm.setThemeMode(AppThemeMode.LIGHT)
 
         vm.selectCategory(MediaCategory.ANIMATED)
+        assertEquals(AppThemeMode.LIGHT, vm.uiState.value.settings.themeMode)
+
+        vm.selectCategory(MediaCategory.MUSIC)
         assertEquals(AppThemeMode.LIGHT, vm.uiState.value.settings.themeMode)
 
         vm.selectCategory(MediaCategory.MOVIE)
@@ -1601,5 +1616,106 @@ class ExampleRobolectricTest {
         assertEquals(8, importedFav.seasonEpisodes[2])
         assertEquals("9", importedFav.formattedRating)
         assertEquals("Best soundtrack in season 2", importedFav.oneLineNote)
+    }
+
+    @Test
+    fun `music notification capture saves 1 to 1 square card into Music Experience and avoids duplicates`() {
+        val vm = createViewModel()
+        vm.selectCategory(MediaCategory.MUSIC)
+
+        val artBitmap = android.graphics.Bitmap.createBitmap(160, 100, android.graphics.Bitmap.Config.ARGB_8888)
+        artBitmap.eraseColor(android.graphics.Color.GREEN)
+
+        val track = com.example.music.CapturedMediaTrack(
+            trackKey = "music_notif_kesariya_arijitsingh",
+            title = "Kesariya",
+            artist = "Arijit Singh",
+            album = "Brahmastra",
+            sourcePackage = "com.spotify.music",
+            artworkBitmap = artBitmap
+        )
+
+        com.example.music.MusicNotificationMonitor.publishCapturedTrack(track)
+
+        val deadlineMs = System.currentTimeMillis() + 5000L
+        while (System.currentTimeMillis() < deadlineMs) {
+            val cards = vm.uiState.value.watching
+            if (cards.any { it.title == "Kesariya" && it.frontPath != null }) break
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            Thread.sleep(25L)
+        }
+
+        val musicWatching = vm.uiState.value.watching
+        val capturedCard = musicWatching.firstOrNull { it.title == "Kesariya" }
+        assertTrue(capturedCard != null)
+        assertEquals("Arijit Singh • Brahmastra", capturedCard!!.oneLineNote)
+
+        val savedBitmap = android.graphics.BitmapFactory.decodeFile(capturedCard.frontPath)
+        assertTrue(savedBitmap != null)
+        assertEquals(savedBitmap!!.width, savedBitmap.height)
+
+        // Emitting the same track again should not create a duplicate Music Experience card
+        com.example.music.MusicNotificationMonitor.publishCapturedTrack(track)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        Thread.sleep(100L)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        val updatedCount = vm.uiState.value.watching.count {
+            it.title == "Kesariya"
+        }
+        assertEquals(1, updatedCount)
+    }
+
+    @Test
+    fun `music search service parses iTunes songs and trending tracks with 1 to 1 square artwork`() {
+        val service = com.example.data.PosterSearchService()
+        val searchJson = """
+            {
+              "results": [
+                {
+                  "trackId": 1440857781,
+                  "trackName": "Starboy",
+                  "artistName": "The Weeknd",
+                  "primaryGenreName": "R&B/Soul",
+                  "releaseDate": "2016-11-25T08:00:00Z",
+                  "artworkUrl100": "http://is1-ssl.mzstatic.com/image/thumb/Music115/100x100bb.jpg"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedSearch = service.parseItunesMusicSearch(searchJson)
+        assertEquals(1, parsedSearch.size)
+        assertEquals(MediaCategory.MUSIC, parsedSearch[0].category)
+        assertEquals("Starboy", parsedSearch[0].title)
+        assertEquals("The Weeknd • 2016", parsedSearch[0].subtitle)
+        assertEquals(
+            "https://is1-ssl.mzstatic.com/image/thumb/Music115/600x600bb.jpg",
+            parsedSearch[0].posterUrl
+        )
+
+        val topSongsJson = """
+            {
+              "feed": {
+                "entry": [
+                  {
+                    "id": { "attributes": { "im:id": "777888" } },
+                    "im:name": { "label": "Tum Hi Ho" },
+                    "im:artist": { "label": "Arijit Singh" },
+                    "im:releaseDate": { "label": "2013-04-08T00:00:00-07:00" },
+                    "im:image": [
+                      { "label": "http://is1-ssl.mzstatic.com/image/thumb/Music/170x170bb.jpg" }
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val parsedTrending = service.parseItunesTopSongs(topSongsJson)
+        assertEquals(1, parsedTrending.size)
+        assertEquals(MediaCategory.MUSIC, parsedTrending[0].category)
+        assertEquals("Tum Hi Ho", parsedTrending[0].title)
+        assertEquals(
+            "https://is1-ssl.mzstatic.com/image/thumb/Music/600x600bb.jpg",
+            parsedTrending[0].posterUrl
+        )
     }
 }

@@ -311,6 +311,70 @@ fun sectionThemeFor(
                 onAccentCircleIcon = AnimatedOrangeOutline
             )
         }
+
+        MediaCategory.MUSIC -> if (isLight) {
+            SectionThemePalette(
+                isLight = true,
+                screenBg = LightMusicScreenBg,
+                panelBg = LightPanel,
+                surfaceElevated = LightMusicSurface,
+                primaryText = LightInk,
+                secondaryText = LightMutedSlate,
+                subtleBorder = LightInk.copy(alpha = 0.12f),
+                sideCardDim = LightPanel.copy(alpha = 0.22f),
+                backdropScrimAlpha = 0.48f,
+                accentFill = MusicEmerald,
+                onAccentFill = ObsidianBackground,
+                accentFillBorder = Color.Transparent,
+                accentTint = LightMusicTint,
+                deepContainer = LightMusicDeepContainer,
+                onDeepContainer = LightInk,
+                cardOutline = MusicMintOutline,
+                cardOutlineSecondary = MusicEmeraldGlow,
+                cardOutlineCenterAlpha = 0.94f,
+                cardOutlineSideAlpha = 0.60f,
+                glowPrimary = MusicEmerald,
+                glowSecondary = MusicEmeraldGlow,
+                glowPrimaryAlpha = 0.38f,
+                segmentedTrack = LightMusicSurface,
+                switchCheckedTrack = MusicEmerald,
+                switchCheckedThumb = ObsidianBackground,
+                switchCheckedBorder = Color.Transparent,
+                switchUncheckedTrack = LightMusicSurface,
+                onAccentCircleIcon = LightMusicTint
+            )
+        } else {
+            SectionThemePalette(
+                isLight = false,
+                screenBg = ObsidianBackground,
+                panelBg = GlassPanel,
+                surfaceElevated = ObsidianBackground,
+                primaryText = CrispText,
+                secondaryText = MutedGrey,
+                subtleBorder = MutedGrey.copy(alpha = 0.22f),
+                sideCardDim = ObsidianBackground.copy(alpha = 0.28f),
+                backdropScrimAlpha = 0.78f,
+                accentFill = MusicEmerald,
+                onAccentFill = ObsidianBackground,
+                accentFillBorder = Color.Transparent,
+                accentTint = MusicMintOutline,
+                deepContainer = MusicEmeraldDeep,
+                onDeepContainer = CrispText,
+                cardOutline = MusicMintOutline,
+                cardOutlineSecondary = MusicEmeraldGlow,
+                cardOutlineCenterAlpha = 0.94f,
+                cardOutlineSideAlpha = 0.58f,
+                glowPrimary = MusicEmerald,
+                glowSecondary = MusicEmeraldGlow,
+                glowPrimaryAlpha = 0.46f,
+                segmentedTrack = ObsidianBackground,
+                switchCheckedTrack = MusicEmerald,
+                switchCheckedThumb = ObsidianBackground,
+                switchCheckedBorder = Color.Transparent,
+                switchUncheckedTrack = ObsidianBackground,
+                onAccentCircleIcon = MusicMintOutline
+            )
+        }
     }
 }
 

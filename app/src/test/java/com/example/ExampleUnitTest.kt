@@ -7,8 +7,10 @@ import com.example.model.MediaCategory
 import com.example.model.PackReason
 import com.example.model.PosterCard
 import com.example.model.PosterSettings
+import com.example.music.MusicNotificationMonitor
 import com.example.ui.resolveStartupPackState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -258,5 +260,64 @@ class ExampleUnitTest {
             "Line one Line two",
             com.example.model.sanitizeOneLineNote("  Line one\n\nLine\ttwo  ")
         )
+    }
+
+    @Test
+    fun mediaNewsService_cleanPlainTextDecodesNamedAndNumericEntities() {
+        val newsService = com.example.data.MediaNewsService()
+        val raw = "<p>Don&#8217;t miss &ldquo;Season 2&rdquo; &mdash; Ep&#x2019;s finale &amp; recap&hellip;</p>"
+        assertEquals(
+            "Don’t miss “Season 2” — Ep’s finale & recap…",
+            newsService.cleanPlainText(raw)
+        )
+    }
+
+    @Test
+    fun mediaCategory_musicUsesOneToOneRatioAndOthersUseTwoThreeRatio() {
+        assertEquals(1f, MediaCategory.MUSIC.cardAspectRatio, 0.0001f)
+        assertEquals(2f / 3f, MediaCategory.ANIME.cardAspectRatio, 0.0001f)
+        assertEquals(2f / 3f, MediaCategory.SERIES.cardAspectRatio, 0.0001f)
+        assertEquals(2f / 3f, MediaCategory.MOVIE.cardAspectRatio, 0.0001f)
+        assertEquals(2f / 3f, MediaCategory.ANIMATED.cardAspectRatio, 0.0001f)
+    }
+
+    @Test
+    fun musicNotificationMonitor_filtersSourcesAndBuildsStableTrackKeys() {
+        assertTrue(MusicNotificationMonitor.isMusicSourceAllowed("com.spotify.music"))
+        assertTrue(MusicNotificationMonitor.isMusicSourceAllowed("com.google.android.apps.youtube.music"))
+        assertTrue(MusicNotificationMonitor.isMusicSourceAllowed("com.jio.media.jiobeats"))
+
+        assertFalse(MusicNotificationMonitor.isMusicSourceAllowed(""))
+        assertFalse(MusicNotificationMonitor.isMusicSourceAllowed("com.google.android.youtube"))
+        assertFalse(MusicNotificationMonitor.isMusicSourceAllowed("com.netflix.mediaclient"))
+        assertFalse(MusicNotificationMonitor.isMusicSourceAllowed("com.whatsapp"))
+        assertFalse(MusicNotificationMonitor.isMusicSourceAllowed("com.example"))
+
+        assertEquals("", MusicNotificationMonitor.cleanTrackField("<unknown>"))
+        assertEquals("", MusicNotificationMonitor.cleanTrackField("null"))
+        assertEquals("Blinding Lights", MusicNotificationMonitor.cleanTrackField("  Blinding   Lights "))
+
+        assertEquals(
+            "music_notif_blindinglights_theweeknd",
+            MusicNotificationMonitor.buildMusicTrackKey("Blinding Lights", "The Weeknd")
+        )
+        assertEquals(
+            "music_notif_blindinglights",
+            MusicNotificationMonitor.buildMusicTrackKey("Blinding Lights", "")
+        )
+    }
+
+    @Test
+    fun musicSearchService_enforcesOneToOneSquareArtworkUrls() {
+        val service = PosterSearchService()
+        assertEquals(
+            "https://is1-ssl.mzstatic.com/image/thumb/Music/600x600bb.jpg",
+            service.formatSquareMusicArtworkUrl("http://is1-ssl.mzstatic.com/image/thumb/Music/100x100bb.jpg")
+        )
+        assertEquals(
+            "https://is1-ssl.mzstatic.com/image/thumb/Music115/600x600bb.jpg",
+            service.formatSquareMusicArtworkUrl("https://is1-ssl.mzstatic.com/image/thumb/Music115/300x300bb.jpg")
+        )
+        assertEquals("", service.formatSquareMusicArtworkUrl("ftp://example.com/art.jpg"))
     }
 }

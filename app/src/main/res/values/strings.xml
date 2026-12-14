@@ -4,6 +4,7 @@
     <string name="category_series">Series</string>
     <string name="category_movie">Movie</string>
     <string name="category_animated">Animated</string>
+    <string name="category_music">Music</string>
     <string name="cd_toggle_category_menu">Toggle category options</string>
     <string name="section_favorites">Favorites</string>
     <string name="section_watching">Experience</string>
@@ -95,6 +96,8 @@
     <string name="search_hint_movie_hi">Movie ka naam likho...</string>
     <string name="search_hint_animated">Search animated movies &amp; cartoons...</string>
     <string name="search_hint_animated_hi">Animated movie ya cartoon likho...</string>
+    <string name="search_hint_music">Search songs, artists or albums...</string>
+    <string name="search_hint_music_hi">Gaana, singer ya album likho...</string>
     <string name="search_lock_anime">Anime Section • Anime Series &amp; Movies Only</string>
     <string name="search_lock_anime_hi">Sirf Anime • Anime Series aur Movies hi save honge</string>
     <string name="search_lock_series">Series Section • Series Only (No Anime)</string>
@@ -103,6 +106,8 @@
     <string name="search_lock_movie_hi">Sirf Movie • Live-Action Movies (Cartoon Alag)</string>
     <string name="search_lock_animated">Animated Section • Cartoons &amp; Animated Only</string>
     <string name="search_lock_animated_hi">Sirf Animated • Cartoons aur Animated hi save honge</string>
+    <string name="search_lock_music">Music Section • 1:1 Songs &amp; Album Art</string>
+    <string name="search_lock_music_hi">Sirf Music • 1:1 Songs aur Album Covers</string>
     <string name="search_idle_prompt">Type a title above to find 2:3 posters and swipe to add to Experience.</string>
     <string name="search_idle_prompt_hi">Upar naam likh ke search karo aur card swipe karke Experience me jodo.</string>
     <string name="search_empty_results">No 2:3 posters found. Try another name.</string>
@@ -311,4 +316,30 @@
     <string name="card_back_editor_save_hi">Save Karo</string>
     <string name="toast_tracker_saved">Card tracker saved</string>
     <string name="toast_tracker_saved_hi">Card details save ho gayi</string>
+
+    <!-- Music Notification Listener & Sync -->
+    <string name="empty_watching_music_message">Play any song in Spotify, YT Music or Music app, or tap Photo below.</string>
+    <string name="empty_watching_music_message_hi">Koi bhi gaana Spotify ya YT Music par chalao, ya neeche Photo dabao.</string>
+    <string name="music_allow_access">Allow Song Sync</string>
+    <string name="music_allow_access_hi">Song Sync On Karo</string>
+    <string name="music_sync_ready">Auto Sync ON</string>
+    <string name="music_sync_ready_hi">Auto Sync ON</string>
+    <string name="music_sync_paused">Auto Sync OFF</string>
+    <string name="music_sync_paused_hi">Auto Sync OFF</string>
+    <string name="cd_music_sync_pill">Music notification sync status</string>
+    <string name="toast_music_captured">Added song: %1$s</string>
+    <string name="toast_music_captured_hi">Gaana add hua: %1$s</string>
+    <string name="toast_music_synced_now">Checked playing song in notification panel</string>
+    <string name="toast_music_synced_now_hi">Notification panel se song check ho gaya</string>
+    <string name="toast_music_nothing_playing">No music currently playing in notifications</string>
+    <string name="toast_music_nothing_playing_hi">Abhi notification panel me koi gaana nahi chal raha</string>
+    <string name="settings_music_capture">Auto-add playing songs</string>
+    <string name="settings_music_capture_hi">Notification se chalte gaane apne aap jodo</string>
+    <string name="settings_music_capture_hint">Reads currently playing music from notifications and adds 1:1 square cards to Music Experience.</string>
+    <string name="settings_music_capture_hint_hi">Notification panel me bajne wale gaane padh ke Music Experience me 1:1 card banata hai.</string>
+    <string name="settings_music_permission_btn">Notification Access</string>
+    <string name="settings_music_permission_granted">Connected</string>
+    <string name="settings_music_permission_granted_hi">Connected Hai</string>
+    <string name="settings_music_permission_needed">Enable Access</string>
+    <string name="settings_music_permission_needed_hi">Access On Karo</string>
 </resources>

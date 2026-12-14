@@ -31,6 +31,8 @@ import com.example.model.UserProfile
 import com.example.model.WatchingCardSize
 import com.example.model.normalizeCardRating
 import com.example.model.sanitizeOneLineNote
+import com.example.music.CapturedMediaTrack
+import com.example.music.MusicNotificationMonitor
 import java.util.Calendar
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +86,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             favoritesCenterIndex = loaded.favoritesCenterIndex,
             watchingCenterIndex = loaded.watchingCenterIndex
         )
+        val appContext = application.applicationContext
+        val hasMusicAccess = MusicNotificationMonitor.isNotificationListenerEnabled(appContext)
         _uiState.value = PosterBoxUiState(
             activeCategory = startCategory,
             categories = loaded.categories,
@@ -97,7 +101,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             lastDailyPackDay = packDecision.lastDailyPackDay,
             userProfile = loaded.userProfile,
             isRegisterDialogOpen = shouldPromptFirstRegister,
-            pendingRegisterAvatarPath = loaded.userProfile.avatarPath
+            pendingRegisterAvatarPath = loaded.userProfile.avatarPath,
+            hasMusicNotificationAccess = hasMusicAccess
         )
         if (packDecision.packedCategories != loaded.packedCategories ||
             packDecision.packReason != loaded.packReason ||
@@ -108,6 +113,208 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         }
         pruneUnusedFiles()
         startAutoRotateLoop()
+        startMusicNotificationObserver()
+        if (hasMusicAccess && loaded.settings.musicNotificationCapture) {
+            MusicNotificationMonitor.requestListenerRebindIfNeeded(appContext)
+            MusicNotificationMonitor.syncFromActiveMediaSessions(appContext)
+        }
+    }
+
+    private fun startMusicNotificationObserver() {
+        viewModelScope.launch {
+            MusicNotificationMonitor.capturedTracks.collect { track ->
+                handleCapturedMusicTrack(track)
+            }
+        }
+    }
+
+    fun refreshMusicNotificationAccess() {
+        val appContext = getApplication<Application>().applicationContext
+        val enabled = MusicNotificationMonitor.isNotificationListenerEnabled(appContext)
+        val currentPlaying = MusicNotificationMonitor.nowPlaying.value
+        _uiState.update { state ->
+            state.copy(
+                hasMusicNotificationAccess = enabled,
+                detectedNowPlayingLabel = currentPlaying?.let {
+                    if (it.artist.isNotBlank()) "${it.title} • ${it.artist}" else it.title
+                }
+            )
+        }
+        if (enabled && _uiState.value.settings.musicNotificationCapture) {
+            MusicNotificationMonitor.requestListenerRebindIfNeeded(appContext)
+            MusicNotificationMonitor.syncFromActiveMediaSessions(appContext)
+        }
+    }
+
+    fun openMusicNotificationSettings() {
+        MusicNotificationMonitor.openNotificationListenerSettings(
+            getApplication<Application>().applicationContext
+        )
+    }
+
+    fun syncCurrentPlayingMusicNow(showEmptyFeedback: Boolean = false) {
+        val appContext = getApplication<Application>().applicationContext
+        if (!MusicNotificationMonitor.isNotificationListenerEnabled(appContext)) {
+            openMusicNotificationSettings()
+            return
+        }
+        MusicNotificationMonitor.requestListenerRebindIfNeeded(appContext)
+        val captured = MusicNotificationMonitor.syncFromActiveMediaSessions(appContext)
+        if (captured != null) {
+            handleCapturedMusicTrack(captured, forceCapture = true)
+            if (showEmptyFeedback) {
+                showToast(
+                    getLocalizedString(
+                        R.string.toast_music_synced_now,
+                        R.string.toast_music_synced_now_hi
+                    )
+                )
+            }
+        } else if (showEmptyFeedback) {
+            showToast(
+                getLocalizedString(
+                    R.string.toast_music_nothing_playing,
+                    R.string.toast_music_nothing_playing_hi
+                )
+            )
+        }
+    }
+
+    private fun handleCapturedMusicTrack(
+        track: CapturedMediaTrack,
+        forceCapture: Boolean = false
+    ) {
+        val snapshot = _uiState.value
+        val label = if (track.artist.isNotBlank()) "${track.title} • ${track.artist}" else track.title
+        _uiState.update { it.copy(detectedNowPlayingLabel = label) }
+
+        if (!forceCapture && !snapshot.settings.musicNotificationCapture) return
+
+        val musicCollection = snapshot.collectionFor(MediaCategory.MUSIC)
+        val allMusicCards = (musicCollection.watching + musicCollection.favorites).filterNot { it.isPlaceholder }
+        val normTitle = normalizeDuplicateTitle(track.title)
+        val normArtist = normalizeDuplicateTitle(track.artist)
+        val existingMatch = allMusicCards.firstOrNull { card ->
+            card.sourceResultId == track.trackKey ||
+                (normTitle.isNotBlank() &&
+                    normalizeDuplicateTitle(card.title) == normTitle &&
+                    (normArtist.isBlank() ||
+                        card.oneLineNote.isBlank() ||
+                        normalizeDuplicateTitle(card.oneLineNote).contains(normArtist)))
+        }
+
+        if (existingMatch != null) {
+            val needsArtBackfill = existingMatch.frontPath == null &&
+                musicCollection.watching.any { it.id == existingMatch.id }
+            if (!needsArtBackfill) return
+
+            viewModelScope.launch {
+                val savedArtPath = resolveTrackSquareArtworkPath(track) ?: return@launch
+                var updated = false
+                _uiState.update { state ->
+                    val latestCol = state.collectionFor(MediaCategory.MUSIC)
+                    val idx = latestCol.watching.indexOfFirst { it.id == existingMatch.id && it.frontPath == null }
+                    if (idx == -1) return@update state
+                    updated = true
+                    val updatedList = latestCol.watching.toMutableList().apply {
+                        this[idx] = this[idx].copy(frontPath = savedArtPath)
+                    }
+                    state.withCollectionReplaced(
+                        category = MediaCategory.MUSIC,
+                        collection = latestCol.copy(watching = updatedList)
+                    )
+                }
+                if (updated) {
+                    persistCurrentState()
+                }
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            val savedArtPath = resolveTrackSquareArtworkPath(track)
+            val artistNote = sanitizeOneLineNote(
+                when {
+                    track.artist.isNotBlank() && track.album.isNotBlank() ->
+                        "${track.artist} • ${track.album}"
+                    track.artist.isNotBlank() -> track.artist
+                    else -> track.album
+                }
+            )
+            var inserted = false
+            _uiState.update { state ->
+                val latestCol = state.collectionFor(MediaCategory.MUSIC)
+                val latestAll = (latestCol.watching + latestCol.favorites).filterNot { it.isPlaceholder }
+                val duplicate = latestAll.any { card ->
+                    card.sourceResultId == track.trackKey ||
+                        (normTitle.isNotBlank() &&
+                            normalizeDuplicateTitle(card.title) == normTitle &&
+                            (normArtist.isBlank() ||
+                                card.oneLineNote.isBlank() ||
+                                normalizeDuplicateTitle(card.oneLineNote).contains(normArtist)))
+                }
+                if (duplicate) return@update state
+
+                inserted = true
+                val firstBlankIdx = latestCol.watching.indexOfFirst {
+                    !it.isPlaceholder && it.frontPath == null && it.backPath == null && it.title.isBlank()
+                }
+                val newCard = PosterCard(
+                    title = track.title,
+                    frontPath = savedArtPath,
+                    isPlaceholder = false,
+                    sourceResultId = track.trackKey,
+                    oneLineNote = artistNote
+                )
+                val (updatedWatching, nextCenterIdx) = if (firstBlankIdx >= 0) {
+                    latestCol.watching.toMutableList().apply {
+                        this[firstBlankIdx] = newCard.copy(id = this[firstBlankIdx].id)
+                    } to firstBlankIdx
+                } else {
+                    val appended = latestCol.watching + newCard
+                    appended to appended.lastIndex
+                }
+                state.withCollectionReplaced(
+                    category = MediaCategory.MUSIC,
+                    collection = latestCol.copy(
+                        watching = updatedWatching,
+                        watchingCenterIndex = nextCenterIdx
+                    ),
+                    resetWatchFlip = state.activeCategory == MediaCategory.MUSIC
+                )
+            }
+            if (inserted) {
+                persistCurrentState()
+                if (_uiState.value.activeCategory == MediaCategory.MUSIC) {
+                    playSwipeToExperienceIfEnabled()
+                    showToast(
+                        getLocalizedFormattedString(
+                            R.string.toast_music_captured,
+                            R.string.toast_music_captured_hi,
+                            track.title
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun resolveTrackSquareArtworkPath(track: CapturedMediaTrack): String? {
+        track.artworkBitmap?.let { bmp ->
+            repository.saveSquareCardBitmap(bmp, "music")?.let { return it }
+        }
+        val query = listOf(track.title, track.artist)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        if (query.isBlank()) return null
+        val onlineMatch = runCatching {
+            searchService.searchPosters(query, MediaCategory.MUSIC).getOrNull()?.firstOrNull()
+        }.getOrNull() ?: return null
+        return repository.saveResizedImageFromUrl(
+            imageUrl = onlineMatch.posterUrl,
+            prefix = "music",
+            squareCrop = true
+        )
     }
 
     private fun startAutoRotateLoop() {
@@ -123,6 +330,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     !latest.isSearchOpen &&
                     !latest.isRegisterDialogOpen &&
                     !latest.isProfileCardOpen &&
+                    !latest.isNewsSheetOpen &&
                     latest.editingBackCard == null &&
                     !latest.isFavoritesCenterFlipped &&
                     latest.favorites.size > 1
@@ -273,6 +481,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         val currentState = _uiState.value
         val targetCategory = currentState.activeCategory
         val sourceCard = currentState.watching.find { it.id == cardId } ?: return
+        if (currentState.favorites.any { it.sourceWatchingId == cardId }) return
         playSwipeToFavoriteIfEnabled()
 
         val favoriteCopy = PosterCard(
@@ -290,8 +499,11 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             oneLineNote = sanitizeOneLineNote(sourceCard.oneLineNote)
         )
 
+        var added = false
         _uiState.update { state ->
             val currentCol = state.collectionFor(targetCategory)
+            if (currentCol.favorites.any { it.sourceWatchingId == cardId }) return@update state
+            added = true
             val updatedFavs = currentCol.favorites + favoriteCopy
             state.withCollectionReplaced(
                 category = targetCategory,
@@ -302,6 +514,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 resetFavFlip = true
             )
         }
+        if (!added) return
         persistCurrentState()
 
         viewModelScope.launch {
@@ -423,7 +636,11 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     fun addPhotoToCurrentWatching(uri: Uri) {
         val targetCategory = _uiState.value.activeCategory
         viewModelScope.launch {
-            val savedPath = repository.saveResizedImage(uri, "card") ?: return@launch
+            val savedPath = repository.saveResizedImage(
+                uri = uri,
+                prefix = "card",
+                squareCrop = targetCategory == MediaCategory.MUSIC
+            ) ?: return@launch
             val displayTitle = repository.resolveDisplayName(uri)
             _uiState.update { state ->
                 val targetCol = state.collectionFor(targetCategory)
@@ -444,9 +661,15 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     val updateBack = state.activeCategory == targetCategory && state.isWatchingCenterFlipped
                     val nextTitle = target.title.ifBlank { displayTitle }
                     updated[safeIdx] = if (updateBack) {
-                        target.copy(title = nextTitle, backPath = savedPath)
+                        target.copy(title = nextTitle, backPath = savedPath, isPlaceholder = false)
                     } else {
-                        target.copy(title = nextTitle, frontPath = savedPath, sourceResultId = null)
+                        target.copy(
+                            title = nextTitle,
+                            frontPath = savedPath,
+                            isPlaceholder = false,
+                            sourceResultId = null,
+                            releaseYear = ""
+                        )
                     }
                     targetCol.copy(watching = updated)
                 }
@@ -794,18 +1017,27 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     fun openSearch() {
         searchJob?.cancel()
         var shouldLoadTrending = false
+        var shouldRetryQuery = false
+        var retryQuery = ""
         var targetCategory = MediaCategory.ANIME
         _uiState.update { state ->
             val categoryChanged = state.searchCategory != state.activeCategory
             val nextQuery = if (categoryChanged) "" else state.searchQuery
             val nextResultsState = if (categoryChanged) SearchResultsState.Idle else state.searchResultsState
             targetCategory = state.activeCategory
-            shouldLoadTrending = nextQuery.isBlank() &&
+            val trimmedNextQuery = nextQuery.trim()
+            shouldLoadTrending = trimmedNextQuery.isEmpty() &&
                 (categoryChanged ||
                     nextResultsState is SearchResultsState.Idle ||
                     nextResultsState is SearchResultsState.Error ||
                     nextResultsState is SearchResultsState.Empty ||
+                    nextResultsState is SearchResultsState.Loading ||
                     (nextResultsState is SearchResultsState.Success && !nextResultsState.isTrending))
+            shouldRetryQuery = trimmedNextQuery.isNotEmpty() &&
+                (nextResultsState is SearchResultsState.Loading ||
+                    nextResultsState is SearchResultsState.Error ||
+                    nextResultsState is SearchResultsState.Idle)
+            retryQuery = trimmedNextQuery
             state.copy(
                 isSearchOpen = true,
                 isCategoryMenuOpen = false,
@@ -816,6 +1048,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (shouldLoadTrending) {
             loadTrendingPosters(targetCategory)
+        } else if (shouldRetryQuery) {
+            triggerSearch(query = retryQuery, category = targetCategory, debounceMs = 0L)
         }
     }
 
@@ -1156,7 +1390,11 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             val savedPath = if (result.posterUrl == SecretCards.RAGHAV_POSTER_URI) {
                 repository.saveRawResourceSnapshot(R.raw.secret_raghav_card, "secret_card")
             } else {
-                repository.saveResizedImageFromUrl(result.posterUrl, "card")
+                repository.saveResizedImageFromUrl(
+                    imageUrl = result.posterUrl,
+                    prefix = "card",
+                    squareCrop = result.category == MediaCategory.MUSIC
+                )
             }
             if (savedPath == null) {
                 _uiState.update { it.copy(addingSearchIds = it.addingSearchIds - result.id) }
@@ -1287,6 +1525,17 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         updateSettings { it.copy(dailyPackFrequency = frequency) }
     }
 
+    fun setMusicNotificationCapture(enabled: Boolean) {
+        updateSettings { it.copy(musicNotificationCapture = enabled) }
+        if (enabled) {
+            val appContext = getApplication<Application>().applicationContext
+            if (MusicNotificationMonitor.isNotificationListenerEnabled(appContext)) {
+                MusicNotificationMonitor.requestListenerRebindIfNeeded(appContext)
+                MusicNotificationMonitor.syncFromActiveMediaSessions(appContext)
+            }
+        }
+    }
+
     fun openSectionBox(category: MediaCategory) {
         var didOpen = false
         _uiState.update { state ->
@@ -1330,7 +1579,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 watching = state.watching,
                 settings = state.settings,
                 activeCategory = state.activeCategory,
-                categories = state.categories
+                categories = buildSyncedCategories(state)
             )
             if (count >= 0) {
                 showToast(
@@ -1371,6 +1620,16 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                         packedAfterImport.first()
                     }
                     val activeCol = importedCategories[nextActiveCategory] ?: CategoryCollection()
+                    val existingBannerId = state.userProfile.bannerCardId
+                    val hasBannerInImport = existingBannerId != null &&
+                        importedCategories.values.any { col ->
+                            col.favorites.any { it.id == existingBannerId }
+                        }
+                    val cleanedProfile = if (existingBannerId != null && !hasBannerInImport) {
+                        state.userProfile.copy(bannerCardId = null)
+                    } else {
+                        state.userProfile
+                    }
                     state.copy(
                         activeCategory = nextActiveCategory,
                         categories = importedCategories,
@@ -1382,6 +1641,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                         isWatchingCenterFlipped = false,
                         packedCategories = packedAfterImport,
                         packReason = PackReason.IMPORTED,
+                        userProfile = cleanedProfile,
+                        editingBackCard = null,
                         isSettingsOpen = false
                     ).withRecomputedAddedIds()
                 } else {
@@ -1396,6 +1657,16 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     )
                     val shouldPackCurrent = imported.favorites.any { !it.isPlaceholder } ||
                         imported.watching.isNotEmpty()
+                    val existingBannerId = state.userProfile.bannerCardId
+                    val hasBannerAfterImport = existingBannerId != null &&
+                        updated.categories.values.any { col ->
+                            col.favorites.any { it.id == existingBannerId }
+                        }
+                    val cleanedProfile = if (existingBannerId != null && !hasBannerAfterImport) {
+                        state.userProfile.copy(bannerCardId = null)
+                    } else {
+                        state.userProfile
+                    }
                     updated.copy(
                         packedCategories = if (shouldPackCurrent) {
                             state.packedCategories + state.activeCategory
@@ -1403,6 +1674,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                             state.packedCategories
                         },
                         packReason = if (shouldPackCurrent) PackReason.IMPORTED else state.packReason,
+                        userProfile = cleanedProfile,
+                        editingBackCard = null,
                         isSettingsOpen = false
                     )
                 }
@@ -1653,6 +1926,14 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun getLocalizedFormattedString(enResId: Int, hiResId: Int, arg: Int): String {
+        val resId = when (_uiState.value.settings.language) {
+            AppLanguage.ENGLISH -> enResId
+            AppLanguage.HINGLISH -> hiResId
+        }
+        return getApplication<Application>().getString(resId, arg)
+    }
+
+    private fun getLocalizedFormattedString(enResId: Int, hiResId: Int, arg: String): String {
         val resId = when (_uiState.value.settings.language) {
             AppLanguage.ENGLISH -> enResId
             AppLanguage.HINGLISH -> hiResId

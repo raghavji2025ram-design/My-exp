@@ -122,6 +122,7 @@ class PosterSearchService {
                 MediaCategory.SERIES -> searchSeries(trimmed)
                 MediaCategory.MOVIE -> searchMovies(trimmed)
                 MediaCategory.ANIMATED -> searchAnimated(trimmed)
+                MediaCategory.MUSIC -> searchMusic(trimmed)
             }
             val items = rawItems.distinctBy { it.id }
             if (items.isNotEmpty()) {
@@ -152,6 +153,7 @@ class PosterSearchService {
                 MediaCategory.SERIES -> fetchTrendingSeries()
                 MediaCategory.MOVIE -> fetchTrendingMovies()
                 MediaCategory.ANIMATED -> fetchTrendingAnimated()
+                MediaCategory.MUSIC -> fetchTrendingMusic()
             }
             val items = rawItems.distinctBy { it.id }
             if (items.isNotEmpty()) {
@@ -222,15 +224,19 @@ class PosterSearchService {
 
         runCatching {
             coroutineScope {
-                val justWatchDeferred = async {
-                    withBoundedIo(3_000L, emptyList()) {
-                        queryJustWatchPosterVariants(
-                            title = result.title,
-                            expectedYear = targetYear,
-                            preferShow = isShowType,
-                            preferMovie = !isShowType && result.category != MediaCategory.ANIME
-                        )
-                    }.also { addAllAndNotify(it) }
+                val justWatchDeferred = if (result.category != MediaCategory.MUSIC) {
+                    async {
+                        withBoundedIo(3_000L, emptyList()) {
+                            queryJustWatchPosterVariants(
+                                title = result.title,
+                                expectedYear = targetYear,
+                                preferShow = isShowType,
+                                preferMovie = !isShowType && result.category != MediaCategory.ANIME
+                            )
+                        }.also { addAllAndNotify(it) }
+                    }
+                } else {
+                    null
                 }
 
                 when (result.category) {
@@ -362,7 +368,7 @@ class PosterSearchService {
                             null
                         }
 
-                        justWatchDeferred.await()
+                        justWatchDeferred?.await()
                         justWatchRomajiDef?.await()
                         tvMazeAnimeDef.await()
                         kitsuPrimaryDef.await()
@@ -447,7 +453,7 @@ class PosterSearchService {
                             null
                         }
 
-                        justWatchDeferred.await()
+                        justWatchDeferred?.await()
                         tvMazeDirectDef?.await()
 
                         val resolvedShowId = showIdDeferred?.await()
@@ -528,7 +534,7 @@ class PosterSearchService {
                             }
                         }
 
-                        justWatchDeferred.await()
+                        justWatchDeferred?.await()
 
                         val imdbMatches = imdbDeferred.await()
                             .filter { item ->
@@ -582,7 +588,7 @@ class PosterSearchService {
                                 withBoundedIo(2_400L, emptyList()) { queryImdbRawMovies(result.title) }
                             }
 
-                            justWatchDeferred.await()
+                            justWatchDeferred?.await()
                             imagesDef?.await()
                             seasonsDef?.await()
                             val imdbMatches = imdbDef.await()
@@ -640,7 +646,7 @@ class PosterSearchService {
                                 }
                             }
 
-                            justWatchDeferred.await()
+                            justWatchDeferred?.await()
 
                             val imdbMatches = imdbDeferred.await()
                                 .filter { item ->
@@ -669,6 +675,28 @@ class PosterSearchService {
                             wikiDeferred.await()
                             regionJobs.forEach { (_, deferred) -> deferred.await() }
                         }
+                    }
+
+                    MediaCategory.MUSIC -> {
+                        val artistHint = result.subtitle
+                            .split("•")
+                            .firstOrNull()
+                            ?.trim()
+                            .orEmpty()
+                        val searchTerms = listOfNotNull(
+                            result.title.trim(),
+                            "${result.title} $artistHint".trim().takeIf { artistHint.isNotBlank() }
+                        ).distinct()
+                        val musicJobs = searchTerms.flatMap { term ->
+                            listOf("US", "IN").map { country ->
+                                async {
+                                    withBoundedIo(2_600L, emptyList()) {
+                                        queryItunesMusicVariants(term = term, country = country)
+                                    }.also { addAllAndNotify(it) }
+                                }
+                            }
+                        }
+                        musicJobs.forEach { it.await() }
                     }
                 }
             }
@@ -1728,6 +1756,184 @@ class PosterSearchService {
             }
         }
         results
+    }
+
+    private suspend fun searchMusic(query: String): List<PosterSearchResult> = coroutineScope {
+        val usDeferred = async {
+            withBoundedIo(2_800L, emptyList()) {
+                queryItunesMusicSongs(query = query, country = "US", limit = 25)
+            }
+        }
+        val inDeferred = async {
+            withBoundedIo(2_800L, emptyList()) {
+                queryItunesMusicSongs(query = query, country = "IN", limit = 15)
+            }
+        }
+        val combined = (inDeferred.await() + usDeferred.await())
+        val seenKeys = HashSet<String>()
+        val deduped = ArrayList<PosterSearchResult>(combined.size)
+        for (item in combined) {
+            val key = "${normalizeTitle(item.title)}_${normalizeTitle(item.subtitle.substringBefore("•"))}"
+            if (seenKeys.add(key)) {
+                deduped.add(item)
+            }
+            if (deduped.size >= 24) break
+        }
+        deduped
+    }
+
+    private suspend fun fetchTrendingMusic(): List<PosterSearchResult> = coroutineScope {
+        val inSongsDef = async {
+            withBoundedIo(2_800L, emptyList()) {
+                parseItunesTopSongs(httpGet("https://itunes.apple.com/in/rss/topsongs/limit=15/json"))
+            }
+        }
+        val usSongsDef = async {
+            withBoundedIo(2_800L, emptyList()) {
+                parseItunesTopSongs(httpGet("https://itunes.apple.com/us/rss/topsongs/limit=15/json"))
+            }
+        }
+        val merged = inSongsDef.await() + usSongsDef.await()
+        val seenKeys = HashSet<String>()
+        val results = ArrayList<PosterSearchResult>(merged.size)
+        for (item in merged) {
+            val key = "${normalizeTitle(item.title)}_${normalizeTitle(item.subtitle.substringBefore("•"))}"
+            if (seenKeys.add(key)) {
+                results.add(item)
+            }
+            if (results.size >= 20) break
+        }
+        results
+    }
+
+    private fun queryItunesMusicSongs(
+        query: String,
+        country: String,
+        limit: Int = 25
+    ): List<PosterSearchResult> {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val url = "https://itunes.apple.com/search?term=$encoded&country=$country&media=music&entity=song&limit=$limit"
+        return parseItunesMusicSearch(httpGet(url))
+    }
+
+    private fun queryItunesMusicVariants(
+        term: String,
+        country: String
+    ): List<PosterVariant> {
+        val encoded = URLEncoder.encode(term, "UTF-8")
+        val songUrl = "https://itunes.apple.com/search?term=$encoded&country=$country&media=music&entity=song&limit=6"
+        val albumUrl = "https://itunes.apple.com/search?term=$encoded&country=$country&media=music&entity=album&limit=6"
+        val songVariants = runCatching { parseItunesMusicSearch(httpGet(songUrl)) }.getOrDefault(emptyList())
+            .mapIndexed { idx, item ->
+                PosterVariant(
+                    id = "itunes_song_var_${country}_${item.id}_$idx",
+                    label = item.subtitle.substringBefore("•").trim().ifBlank { "$country Single" },
+                    posterUrl = item.posterUrl
+                )
+            }
+        val albumVariants = runCatching {
+            val root = JSONObject(httpGet(albumUrl))
+            val arr = root.optJSONArray("results") ?: JSONArray()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val artUrl = formatSquareMusicArtworkUrl(
+                        obj.optString("artworkUrl100").ifBlank { obj.optString("artworkUrl60") }
+                    )
+                    if (!artUrl.startsWith("https://")) continue
+                    val colName = obj.optString("collectionName").ifBlank { "Album Cover" }
+                    add(
+                        PosterVariant(
+                            id = "itunes_album_${country}_${obj.optLong("collectionId", i.toLong())}",
+                            label = colName,
+                            posterUrl = artUrl
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+        return songVariants + albumVariants
+    }
+
+    internal fun parseItunesMusicSearch(responseText: String): List<PosterSearchResult> {
+        val array = JSONObject(responseText).optJSONArray("results") ?: return emptyList()
+        val results = ArrayList<PosterSearchResult>(array.length())
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val rawArtwork = item.optString("artworkUrl100").ifBlank { item.optString("artworkUrl60") }
+            val posterUrl = formatSquareMusicArtworkUrl(rawArtwork)
+            if (!posterUrl.startsWith("https://")) continue
+
+            val title = item.optString("trackName").takeIf { it.isNotBlank() } ?: continue
+            val artist = item.optString("artistName").trim()
+            val yearStr = item.optString("releaseDate").takeIf { it.length >= 4 }?.substring(0, 4)
+            val subtitle = listOfNotNull(
+                artist.takeIf { it.isNotBlank() },
+                yearStr ?: item.optString("primaryGenreName").takeIf { it.isNotBlank() }
+            ).joinToString(" • ").ifBlank { "Music" }
+            val trackId = item.optLong("trackId", i.toLong())
+
+            results.add(
+                PosterSearchResult(
+                    id = "itunes_music_$trackId",
+                    title = title,
+                    subtitle = subtitle,
+                    posterUrl = posterUrl,
+                    category = MediaCategory.MUSIC
+                )
+            )
+        }
+        return results
+    }
+
+    internal fun parseItunesTopSongs(responseText: String): List<PosterSearchResult> {
+        val feed = JSONObject(responseText).optJSONObject("feed") ?: return emptyList()
+        val entries = feed.optJSONArray("entry") ?: run {
+            feed.optJSONObject("entry")?.let { JSONArray().put(it) } ?: return emptyList()
+        }
+        val results = ArrayList<PosterSearchResult>(entries.length())
+        for (i in 0 until entries.length()) {
+            val item = entries.optJSONObject(i) ?: continue
+            val images = item.optJSONArray("im:image")
+            val rawArtwork = if (images != null && images.length() > 0) {
+                images.optJSONObject(images.length() - 1)?.optString("label").orEmpty()
+            } else {
+                ""
+            }
+            val posterUrl = formatSquareMusicArtworkUrl(rawArtwork)
+            if (!posterUrl.startsWith("https://")) continue
+
+            val title = item.optJSONObject("im:name")?.optString("label")
+                ?.takeIf { it.isNotBlank() } ?: continue
+            val artist = item.optJSONObject("im:artist")?.optString("label")?.trim().orEmpty()
+            val trackId = item.optJSONObject("id")?.optJSONObject("attributes")?.optString("im:id")
+                ?.takeIf { it.isNotBlank() } ?: i.toString()
+            val releaseLabel = item.optJSONObject("im:releaseDate")?.optString("label").orEmpty()
+            val yearStr = releaseLabel.takeIf { it.length >= 4 }?.substring(0, 4)?.takeIf { yr ->
+                yr.all { it.isDigit() }
+            }
+            val subtitle = listOfNotNull(
+                artist.takeIf { it.isNotBlank() },
+                yearStr
+            ).joinToString(" • ").ifBlank { "Top Song" }
+
+            results.add(
+                PosterSearchResult(
+                    id = "itunes_music_$trackId",
+                    title = title,
+                    subtitle = subtitle,
+                    posterUrl = posterUrl,
+                    category = MediaCategory.MUSIC
+                )
+            )
+        }
+        return results
+    }
+
+    internal fun formatSquareMusicArtworkUrl(rawUrl: String): String {
+        val httpsUrl = rawUrl.trim().replace("http://", "https://")
+        if (!httpsUrl.startsWith("https://")) return ""
+        return httpsUrl.replace(Regex("\\d+x\\d+bb"), "600x600bb")
     }
 
     internal data class RawImdbMovie(

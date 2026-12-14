@@ -212,16 +212,16 @@ fun PosterNewsModal(
                             contentDescription = targetTitle,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .width(46.dp)
-                                .aspectRatio(2f / 3f)
+                                .width(50.dp)
+                                .aspectRatio(targetCategory.cardAspectRatio)
                                 .clip(RoundedCornerShape(16.dp))
                                 .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
                         )
                     } else {
                         Box(
                             modifier = Modifier
-                                .width(46.dp)
-                                .aspectRatio(2f / 3f)
+                                .width(50.dp)
+                                .aspectRatio(targetCategory.cardAspectRatio)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(sectionTheme.surfaceElevated)
                                 .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
@@ -265,6 +265,7 @@ fun PosterNewsModal(
                                     MediaCategory.SERIES -> R.string.category_series
                                     MediaCategory.MOVIE -> R.string.category_movie
                                     MediaCategory.ANIMATED -> R.string.category_animated
+                                    MediaCategory.MUSIC -> R.string.category_music
                                 }
                             ),
                             style = MaterialTheme.typography.labelSmall,

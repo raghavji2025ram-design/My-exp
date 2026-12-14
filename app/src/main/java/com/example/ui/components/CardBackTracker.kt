@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -140,6 +141,7 @@ fun CardBackTrackerOverlay(
         ) {
             Box(
                 modifier = Modifier
+                    .weight(1f, fill = false)
                     .minimumInteractiveComponentSize()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -269,7 +271,7 @@ fun CardBackTrackerOverlay(
 
             Box(
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
+                    .defaultMinSize(minWidth = 42.dp, minHeight = 48.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = ripple(bounded = false, radius = 22.dp),

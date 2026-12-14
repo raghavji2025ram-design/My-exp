@@ -158,6 +158,7 @@ fun Carousel(
     isCenterFlipped: Boolean,
     style: CarouselStyle,
     heightFraction: Float,
+    aspectRatio: Float = 2f / 3f,
     enableSideBlur: Boolean,
     defaultBackgroundResId: Int? = null,
     reducedMotion: Boolean,
@@ -272,12 +273,17 @@ fun Carousel(
         val availableHeight = maxHeight
         val availableWidth = maxWidth
 
-        // Compute exact 2:3 poster dimensions from section height, clamped so tilted side cards fit unclipped
-        val maxCardWidthForViewport = availableWidth * (if (style == CarouselStyle.FANNED) 0.37f else 0.39f)
+        // Compute card dimensions from section height & aspect ratio, clamped so tilted side cards fit unclipped
+        val isSquareOrWider = aspectRatio >= 0.95f
+        val maxCardWidthForViewport = availableWidth * if (isSquareOrWider) {
+            if (style == CarouselStyle.FANNED) 0.44f else 0.46f
+        } else {
+            if (style == CarouselStyle.FANNED) 0.37f else 0.39f
+        }
         val desiredCardHeight = (availableHeight * heightFraction).coerceAtLeast(96.dp)
-        val rawCardWidth = desiredCardHeight * (2f / 3f)
+        val rawCardWidth = desiredCardHeight * aspectRatio
         val cardWidth = minOf(rawCardWidth, maxCardWidthForViewport)
-        val cardHeight = cardWidth * 1.5f
+        val cardHeight = (cardWidth / aspectRatio).coerceAtLeast(96.dp)
 
         val cardWidthPx = with(density) { cardWidth.toPx() }
         val cardHeightPx = with(density) { cardHeight.toPx() }

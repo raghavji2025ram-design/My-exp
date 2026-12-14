@@ -180,18 +180,44 @@ class PosterRepository(private val context: Context) {
     }
 
     /**
-     * Loads an image from a gallery Uri, draws/resizes it via Canvas to max 600px height,
-     * and encodes it as JPEG (quality 82) in internal storage.
+     * Loads an image from a gallery Uri, draws/resizes it via Canvas to max 600px height
+     * (or 1:1 square up to 600x600 when [squareCrop] is true), and encodes it as JPEG.
      */
-    suspend fun saveResizedImage(uri: Uri, prefix: String): String? = withContext(Dispatchers.IO) {
+    suspend fun saveResizedImage(
+        uri: Uri,
+        prefix: String,
+        squareCrop: Boolean = false
+    ): String? = withContext(Dispatchers.IO) {
         var decoded: Bitmap? = null
         try {
             decoded = decodeBitmapWithOrientation(uri) ?: return@withContext null
-            compressAndSaveBitmap(decoded, prefix)
+            if (squareCrop) {
+                compressAndSaveSquareBitmap(decoded, prefix)
+            } else {
+                compressAndSaveBitmap(decoded, prefix)
+            }
         } catch (_: Exception) {
             null
         } finally {
             decoded?.recycle()
+        }
+    }
+
+    /**
+     * Center-crops an in-memory [Bitmap] (such as notification album art) to a crisp 1:1 square
+     * up to 600x600 and writes it as a local JPEG without mutating or recycling [bitmap].
+     */
+    suspend fun saveSquareCardBitmap(
+        bitmap: Bitmap,
+        prefix: String = "music"
+    ): String? = withContext(Dispatchers.IO) {
+        try {
+            if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
+                return@withContext null
+            }
+            compressAndSaveSquareBitmap(bitmap, prefix)
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -278,7 +304,8 @@ class PosterRepository(private val context: Context) {
      */
     suspend fun saveResizedImageFromUrl(
         imageUrl: String,
-        prefix: String = "search"
+        prefix: String = "search",
+        squareCrop: Boolean = false
     ): String? = withContext(Dispatchers.IO) {
         if (!imageUrl.startsWith("https://")) return@withContext null
         var connection: HttpURLConnection? = null
@@ -293,8 +320,8 @@ class PosterRepository(private val context: Context) {
                         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
                     )
                 }
-                if (connection!!.responseCode !in 200..299) return@run null
-                connection!!.inputStream.use { input ->
+                if (connection.responseCode !in 200..299) return@run null
+                connection.inputStream.use { input ->
                     val baos = ByteArrayOutputStream(32 * 1024)
                     val buf = ByteArray(16384)
                     while (true) {
@@ -307,7 +334,11 @@ class PosterRepository(private val context: Context) {
             }
             if (bytes == null || bytes.isEmpty()) return@withContext null
             decoded = decodeSampledByteArray(bytes) ?: return@withContext null
-            compressAndSaveBitmap(decoded, prefix)
+            if (squareCrop) {
+                compressAndSaveSquareBitmap(decoded, prefix)
+            } else {
+                compressAndSaveBitmap(decoded, prefix)
+            }
         } catch (_: Exception) {
             null
         } finally {
@@ -394,8 +425,40 @@ class PosterRepository(private val context: Context) {
             outFile.absolutePath
         } finally {
             if (scaled != null && scaled !== decoded) {
-                scaled?.recycle()
+                scaled.recycle()
             }
+        }
+    }
+
+    private fun compressAndSaveSquareBitmap(decoded: Bitmap, prefix: String): String? {
+        var squared: Bitmap? = null
+        return try {
+            val srcW = decoded.width.coerceAtLeast(1)
+            val srcH = decoded.height.coerceAtLeast(1)
+            val side = minOf(srcW, srcH)
+            val cropLeft = (srcW - side) / 2
+            val cropTop = (srcH - side) / 2
+            val targetSize = minOf(side, MAX_IMAGE_HEIGHT)
+
+            squared = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888).also { bmp ->
+                val canvas = Canvas(bmp)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                canvas.drawBitmap(
+                    decoded,
+                    Rect(cropLeft, cropTop, cropLeft + side, cropTop + side),
+                    Rect(0, 0, targetSize, targetSize),
+                    paint
+                )
+            }
+
+            val outFile = File(postersDir, "${prefix}_${UUID.randomUUID()}.jpg")
+            FileOutputStream(outFile).use { stream ->
+                squared.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)
+                stream.flush()
+            }
+            outFile.absolutePath
+        } finally {
+            squared?.recycle()
         }
     }
 
@@ -877,7 +940,8 @@ class PosterRepository(private val context: Context) {
             soundEffects = obj.optBoolean("soundEffects", true),
             watchingCardSize = size,
             packOnEveryOpen = obj.optBoolean("packOnEveryOpen", false),
-            dailyPackFrequency = packFreq
+            dailyPackFrequency = packFreq,
+            musicNotificationCapture = obj.optBoolean("musicNotificationCapture", true)
         )
     }
 
@@ -893,6 +957,7 @@ class PosterRepository(private val context: Context) {
             put("watchingCardSize", settings.watchingCardSize.name)
             put("packOnEveryOpen", settings.packOnEveryOpen)
             put("dailyPackFrequency", settings.dailyPackFrequency.name)
+            put("musicNotificationCapture", settings.musicNotificationCapture)
         }
     }
 

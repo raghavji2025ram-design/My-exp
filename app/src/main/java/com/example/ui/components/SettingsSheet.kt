@@ -113,6 +113,9 @@ fun SettingsSheet(
     onWatchingCardSizeChange: (WatchingCardSize) -> Unit,
     onPackOnEveryOpenChange: (Boolean) -> Unit = {},
     onDailyPackFrequencyChange: (DailyPackFrequency) -> Unit = {},
+    hasMusicNotificationAccess: Boolean = false,
+    onMusicNotificationCaptureChange: (Boolean) -> Unit = {},
+    onOpenMusicNotificationAccess: () -> Unit = {},
     onExportCards: () -> Unit,
     onImportCards: () -> Unit
 ) {
@@ -561,7 +564,87 @@ fun SettingsSheet(
                     modifier = Modifier.padding(vertical = 14.dp)
                 )
 
-                // 10. Backup & Restore (Export / Import all cards)
+                // 10. Music Notification Sync (auto-capture playing songs from notification panel)
+                SettingsSwitchRow(
+                    label = stringResource(
+                        if (isHinglish) R.string.settings_music_capture_hi else R.string.settings_music_capture
+                    ),
+                    checked = settings.musicNotificationCapture,
+                    testTag = "switch_music_notification_capture",
+                    onCheckedChange = onMusicNotificationCaptureChange
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_music_permission_btn),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = sectionTheme.primaryText,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .height(42.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (hasMusicNotificationAccess) {
+                                    if (sectionTheme.isLight) sectionTheme.deepContainer
+                                    else sectionTheme.deepContainer.copy(alpha = 0.55f)
+                                } else {
+                                    sectionTheme.accentFill
+                                }
+                            )
+                            .border(
+                                1.dp,
+                                if (hasMusicNotificationAccess) sectionTheme.accentTint.copy(alpha = 0.55f)
+                                else sectionTheme.accentFillBorder,
+                                CircleShape
+                            )
+                            .clickable(onClick = onOpenMusicNotificationAccess)
+                            .padding(horizontal = 14.dp)
+                            .testTag("music_notification_access_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_music_note),
+                            contentDescription = null,
+                            tint = if (hasMusicNotificationAccess) sectionTheme.accentTint else sectionTheme.onAccentFill,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(
+                                if (hasMusicNotificationAccess) {
+                                    if (isHinglish) R.string.settings_music_permission_granted_hi else R.string.settings_music_permission_granted
+                                } else {
+                                    if (isHinglish) R.string.settings_music_permission_needed_hi else R.string.settings_music_permission_needed
+                                }
+                            ),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (hasMusicNotificationAccess) sectionTheme.onDeepContainer else sectionTheme.onAccentFill,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(
+                        if (isHinglish) R.string.settings_music_capture_hint_hi else R.string.settings_music_capture_hint
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = sectionTheme.secondaryText,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+
+                HorizontalDivider(
+                    color = sectionTheme.secondaryText.copy(alpha = 0.2f),
+                    modifier = Modifier.padding(vertical = 14.dp)
+                )
+
+                // 11. Backup & Restore (Export / Import all cards)
                 BackupRestoreSection(
                     isHinglish = isHinglish,
                     onExportCards = onExportCards,

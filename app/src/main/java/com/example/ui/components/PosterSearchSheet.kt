@@ -407,6 +407,7 @@ fun PosterSearchSheet(
                     MediaCategory.SERIES -> if (isHinglish) R.string.search_hint_series_hi else R.string.search_hint_series
                     MediaCategory.MOVIE -> if (isHinglish) R.string.search_hint_movie_hi else R.string.search_hint_movie
                     MediaCategory.ANIMATED -> if (isHinglish) R.string.search_hint_animated_hi else R.string.search_hint_animated
+                    MediaCategory.MUSIC -> if (isHinglish) R.string.search_hint_music_hi else R.string.search_hint_music
                 }
                 SearchInputPill(
                     query = searchQuery,
@@ -656,6 +657,7 @@ private fun SearchLockedSectionPill(
         MediaCategory.SERIES -> if (isHinglish) R.string.search_lock_series_hi else R.string.search_lock_series
         MediaCategory.MOVIE -> if (isHinglish) R.string.search_lock_movie_hi else R.string.search_lock_movie
         MediaCategory.ANIMATED -> if (isHinglish) R.string.search_lock_animated_hi else R.string.search_lock_animated
+        MediaCategory.MUSIC -> if (isHinglish) R.string.search_lock_music_hi else R.string.search_lock_music
     }
     Row(
         modifier = Modifier
@@ -700,6 +702,7 @@ private fun SearchTrendingBanner(
             MediaCategory.SERIES -> R.string.category_series
             MediaCategory.MOVIE -> R.string.category_movie
             MediaCategory.ANIMATED -> R.string.category_animated
+            MediaCategory.MUSIC -> R.string.category_music
         }
     )
     val titleText = stringResource(
@@ -907,7 +910,7 @@ private fun SearchPosterCard(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(2f / 3f)
+            .aspectRatio(result.category.cardAspectRatio)
             .graphicsLayer {
                 scaleX = holdScale
                 scaleY = holdScale
@@ -1040,7 +1043,7 @@ private fun SearchPosterCard(
                     lineHeight = 15.sp
                 ),
                 color = CrispText,
-                maxLines = 2,
+                maxLines = if (result.category == MediaCategory.MUSIC) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )

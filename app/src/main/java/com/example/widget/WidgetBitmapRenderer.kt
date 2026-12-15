@@ -2,7 +2,6 @@ package com.example.widget
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -16,148 +15,159 @@ import android.graphics.Typeface
 import com.example.R
 import com.example.model.MediaCategory
 import com.example.model.UserProfile
+import com.example.ui.theme.BannerGradientExtractor
+import com.example.ui.theme.BannerGradientPalette
 import java.io.File
 
 /**
- * Renders lightweight, binder-safe Bitmaps for the MY EXP Home Screen Widget:
- * 1) Rounded Profile-Card-inspired backdrop (optional user banner + scrim + section glow).
- * 2) Circular cropped 1:1 Profile Picture with Profile Card accent ring or crisp monogram.
+ * Renders lightweight, binder-safe Bitmaps matching the squircle Banner-Gradient aura outer shell +
+ * overlapping inner rounded white card + soft circular profile avatar with banner-tinted rim.
  */
 object WidgetBitmapRenderer {
 
-    private const val BACKDROP_WIDTH = 440
-    private const val BACKDROP_HEIGHT = 220
-    private const val AVATAR_SIZE = 144
+    private const val DEFAULT_BACKDROP_WIDTH = 380
+    private const val DEFAULT_BACKDROP_HEIGHT = 276
+    private const val AVATAR_SIZE = 136
 
     fun renderBackdropBitmap(
         context: Context,
         bannerPath: String?,
+        isSecretBanner: Boolean = false,
         useBanner: Boolean,
         dominantCategory: MediaCategory,
-        isLightTheme: Boolean
+        isLightTheme: Boolean,
+        bannerGradient: BannerGradientPalette = BannerGradientExtractor.extractForBannerBlocking(
+            context = context,
+            bannerPath = bannerPath,
+            isSecretBanner = isSecretBanner,
+            fallbackCategory = dominantCategory
+        ),
+        targetWidth: Int = DEFAULT_BACKDROP_WIDTH,
+        targetHeight: Int = DEFAULT_BACKDROP_HEIGHT
     ): Bitmap? {
         return try {
-            val bmp = Bitmap.createBitmap(BACKDROP_WIDTH, BACKDROP_HEIGHT, Bitmap.Config.ARGB_8888)
+            val safeW = targetWidth.coerceIn(300, 480)
+            val safeH = targetHeight.coerceIn(220, 340)
+            val bmp = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
-            val rect = RectF(0f, 0f, BACKDROP_WIDTH.toFloat(), BACKDROP_HEIGHT.toFloat())
-            val radius = 38f
+            val outerRect = RectF(0f, 0f, safeW.toFloat(), safeH.toFloat())
+            val minSide = minOf(safeW, safeH).toFloat()
+            val outerRadius = (minSide * 0.17f).coerceIn(38f, 58f)
 
             val clipPath = Path().apply {
-                addRoundRect(rect, radius, radius, Path.Direction.CW)
+                addRoundRect(outerRect, outerRadius, outerRadius, Path.Direction.CW)
             }
             canvas.save()
             canvas.clipPath(clipPath)
 
-            val accentInt = categoryAccentColorInt(dominantCategory, isLightTheme)
-            val secondaryAccentInt = categoryGlowColorInt(dominantCategory)
-
-            // Base surface gradient
-            val baseColors = if (isLightTheme) {
-                intArrayOf(Color.parseColor("#FFFDFEFF"), Color.parseColor("#FFEDF2F8"))
-            } else {
-                intArrayOf(Color.parseColor("#FF181A22"), Color.parseColor("#FF0B0D12"))
-            }
-            val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            // 1. Outer Mesh Gradient Frame powered by extracted Profile Banner Palette
+            val meshBasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
-                    0f, 0f, rect.width(), rect.height(),
-                    baseColors[0], baseColors[1], Shader.TileMode.CLAMP
+                    0f, 0f, outerRect.width(), outerRect.height(),
+                    intArrayOf(
+                        bannerGradient.tertiaryColorInt,
+                        bannerGradient.secondaryColorInt,
+                        bannerGradient.primaryColorInt
+                    ),
+                    floatArrayOf(0f, 0.50f, 1f),
+                    Shader.TileMode.CLAMP
                 )
             }
-            canvas.drawRect(rect, basePaint)
+            canvas.drawRect(outerRect, meshBasePaint)
 
-            // Optional Profile Card banner artwork blended softly behind UI text
-            var drewBanner = false
-            if (useBanner && !bannerPath.isNullOrBlank() && File(bannerPath).exists()) {
-                val decoded = decodeSampledBitmapFromFile(bannerPath, BACKDROP_WIDTH, BACKDROP_HEIGHT)
-                if (decoded != null) {
-                    drawCenterCropBitmap(canvas, decoded, rect)
-                    decoded.recycle()
-                    drewBanner = true
-                }
-            } else if (useBanner) {
-                val defaultRaw = runCatching {
-                    context.resources.openRawResource(R.raw.default_profile_banner).use { stream ->
-                        BitmapFactory.decodeStream(stream)
-                    }
-                }.getOrNull()
-                if (defaultRaw != null) {
-                    drawCenterCropBitmap(canvas, defaultRaw, rect)
-                    defaultRaw.recycle()
-                    drewBanner = true
-                }
+            // Luminous top-center focal glow using banner primary & secondary stops
+            val warmGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    outerRect.width() * 0.54f,
+                    outerRect.height() * 0.22f,
+                    outerRect.width() * 0.62f,
+                    intArrayOf(
+                        bannerGradient.primaryColorInt,
+                        BannerGradientExtractor.withAlpha(bannerGradient.secondaryColorInt, 185),
+                        Color.TRANSPARENT
+                    ),
+                    floatArrayOf(0f, 0.48f, 1f),
+                    Shader.TileMode.CLAMP
+                )
             }
+            canvas.drawRect(outerRect, warmGlowPaint)
 
-            if (drewBanner) {
-                val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = if (isLightTheme) {
-                        LinearGradient(
-                            0f, 0f, rect.width() * 0.7f, rect.height(),
-                            Color.parseColor("#DDF8FAFC"),
-                            Color.parseColor("#ECF1F5F9"),
+            // Soft opposing corner bloom from tertiary stop for multi-dimensional mesh finish
+            val cornerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    outerRect.width() * 0.14f,
+                    outerRect.height() * 0.14f,
+                    outerRect.width() * 0.48f,
+                    BannerGradientExtractor.withAlpha(bannerGradient.tertiaryColorInt, 210),
+                    Color.TRANSPARENT,
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(outerRect, cornerGlowPaint)
+
+            // Optional Profile Banner photo softly glazed into the outer aura frame
+            if (useBanner) {
+                val bannerBmp = when {
+                    isSecretBanner -> BannerGradientExtractor.decodeRawSampledBitmap(
+                        context, R.raw.secret_raghav_card, safeW, safeH
+                    )
+                    bannerPath?.takeIf { File(it).exists() } != null ->
+                        BannerGradientExtractor.decodeNormalizedBitmapFromFile(bannerPath, safeW, safeH)
+                    else -> BannerGradientExtractor.decodeRawSampledBitmap(
+                        context, R.raw.default_profile_banner, safeW, safeH
+                    )
+                }
+
+                if (bannerBmp != null) {
+                    val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                        alpha = 136
+                    }
+                    drawCenterCropBitmap(canvas, bannerBmp, outerRect, imgPaint)
+                    bannerBmp.recycle()
+
+                    val washPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(
+                            0f, 0f, outerRect.width(), outerRect.height(),
+                            BannerGradientExtractor.withAlpha(bannerGradient.primaryColorInt, 86),
+                            BannerGradientExtractor.withAlpha(bannerGradient.secondaryColorInt, 98),
                             Shader.TileMode.CLAMP
                         )
-                    } else {
-                        LinearGradient(
-                            0f, 0f, rect.width() * 0.75f, rect.height(),
-                            Color.parseColor("#D60D0F16"),
-                            Color.parseColor("#EB090A0F"),
-                            Shader.TileMode.CLAMP
-                        )
                     }
+                    canvas.drawRect(outerRect, washPaint)
                 }
-                canvas.drawRect(rect, scrimPaint)
             }
 
-            // Subtle signature section glow top-right & behind avatar top-left
-            val glowAlpha = if (isLightTheme) 36 else 64
-            val primaryGlow = Color.argb(
-                glowAlpha,
-                Color.red(accentInt),
-                Color.green(accentInt),
-                Color.blue(accentInt)
+            // 2. Inner Overlapping White Card Sheet (proportional insets so compact sizes never clip text)
+            val inset = (minSide * 0.045f).coerceIn(10f, 16f)
+            val sheetTop = (safeH * 0.21f).coerceIn(50f, 76f)
+            val sheetRect = RectF(inset, sheetTop, outerRect.width() - inset, outerRect.height() - inset)
+            val sheetRadius = (outerRadius * 0.68f).coerceIn(26f, 38f)
+
+            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(38, 12, 16, 28)
+            }
+            canvas.drawRoundRect(
+                RectF(sheetRect.left, sheetRect.top + 3f, sheetRect.right, sheetRect.bottom + 4f),
+                sheetRadius + 2f,
+                sheetRadius + 2f,
+                shadowPaint
             )
-            val secondaryGlow = Color.argb(
-                (glowAlpha * 0.75f).toInt(),
-                Color.red(secondaryAccentInt),
-                Color.green(secondaryAccentInt),
-                Color.blue(secondaryAccentInt)
-            )
 
-            val topLeftGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(
-                    76f, 64f, 150f,
-                    primaryGlow, Color.TRANSPARENT, Shader.TileMode.CLAMP
-                )
+            val sheetColor = if (isLightTheme) Color.WHITE else Color.parseColor("#FFFCFCFE")
+            val sheetPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = sheetColor
             }
-            canvas.drawRect(rect, topLeftGlowPaint)
+            canvas.drawRoundRect(sheetRect, sheetRadius, sheetRadius, sheetPaint)
 
-            val rightGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(
-                    rect.width() - 56f, 44f, 190f,
-                    secondaryGlow, Color.TRANSPARENT, Shader.TileMode.CLAMP
-                )
+            // Crisp border rim tinted lightly with the banner palette
+            val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 1.6f
+                color = BannerGradientExtractor.withAlpha(bannerGradient.primaryColorInt, 64)
             }
-            canvas.drawRect(rect, rightGlowPaint)
+            canvas.drawRoundRect(sheetRect, sheetRadius, sheetRadius, rimPaint)
 
             canvas.restore()
-
-            // Crisp Profile-Card border hairline
-            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 2.2f
-                color = if (isLightTheme) {
-                    Color.argb(38, Color.red(accentInt), Color.green(accentInt), Color.blue(accentInt))
-                } else {
-                    Color.argb(72, 255, 255, 255)
-                }
-            }
-            val inset = 1.2f
-            canvas.drawRoundRect(
-                RectF(inset, inset, rect.width() - inset, rect.height() - inset),
-                radius,
-                radius,
-                borderPaint
-            )
             bmp
         } catch (_: Exception) {
             null
@@ -167,29 +177,41 @@ object WidgetBitmapRenderer {
     fun renderCircularAvatarBitmap(
         userProfile: UserProfile,
         dominantCategory: MediaCategory,
-        isLightTheme: Boolean
+        isLightTheme: Boolean,
+        bannerGradient: BannerGradientPalette = BannerGradientExtractor.fallbackPaletteForCategory(dominantCategory)
     ): Bitmap? {
         return try {
             val bmp = Bitmap.createBitmap(AVATAR_SIZE, AVATAR_SIZE, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             val cx = AVATAR_SIZE * 0.5f
             val cy = AVATAR_SIZE * 0.5f
-            val outerRadius = AVATAR_SIZE * 0.5f - 2f
-            val innerRadius = outerRadius - 6f
+            val shadowRadius = AVATAR_SIZE * 0.5f - 2f
+            val rimRadius = shadowRadius - 4f
+            val innerRadius = rimRadius - 5f
 
-            val accentInt = categoryAccentColorInt(dominantCategory, isLightTheme)
-
-            // Outer Profile-Card ring
-            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = accentInt
+            // Soft ambient shadow behind circular PFP
+            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(42, 14, 18, 30)
             }
-            canvas.drawCircle(cx, cy, outerRadius, ringPaint)
+            canvas.drawCircle(cx, cy + 2f, shadowRadius, shadowPaint)
 
-            // Subtle dark/white gap between ring and avatar like ProfileCardModal
-            val gapPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isLightTheme) Color.WHITE else Color.parseColor("#FF14161D")
+            // White cushion rim + extracted banner-gradient ring
+            val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
             }
-            canvas.drawCircle(cx, cy, outerRadius - 3f, gapPaint)
+            canvas.drawCircle(cx, cy, rimRadius, rimPaint)
+
+            val ringStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 3f
+                shader = LinearGradient(
+                    0f, 0f, AVATAR_SIZE.toFloat(), AVATAR_SIZE.toFloat(),
+                    bannerGradient.primaryColorInt,
+                    bannerGradient.secondaryColorInt,
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(cx, cy, rimRadius - 1.5f, ringStrokePaint)
 
             val avatarClip = Path().apply {
                 addCircle(cx, cy, innerRadius, Path.Direction.CW)
@@ -198,7 +220,9 @@ object WidgetBitmapRenderer {
             canvas.clipPath(avatarClip)
 
             val avatarPath = userProfile.avatarPath?.takeIf { File(it).exists() }
-            val decoded = avatarPath?.let { decodeSampledBitmapFromFile(it, AVATAR_SIZE, AVATAR_SIZE) }
+            val decoded = avatarPath?.let {
+                BannerGradientExtractor.decodeNormalizedBitmapFromFile(it, AVATAR_SIZE, AVATAR_SIZE)
+            }
             if (decoded != null) {
                 val targetRect = RectF(
                     cx - innerRadius,
@@ -209,14 +233,23 @@ object WidgetBitmapRenderer {
                 drawCenterCropBitmap(canvas, decoded, targetRect)
                 decoded.recycle()
             } else {
+                val accentInt = if (bannerGradient.isFromBanner) {
+                    bannerGradient.darkAccentColorInt
+                } else {
+                    categoryAccentColorInt(dominantCategory, isLightTheme = true)
+                }
                 val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = if (isLightTheme) Color.parseColor("#FFE8EEF5") else Color.parseColor("#FF212430")
+                    color = BannerGradientExtractor.blendArgb(
+                        Color.parseColor("#FFEDF2F8"),
+                        bannerGradient.tertiaryColorInt,
+                        0.28f
+                    )
                 }
                 canvas.drawCircle(cx, cy, innerRadius, bgPaint)
 
                 val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = accentInt
-                    textSize = 48f
+                    textSize = 44f
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     textAlign = Paint.Align.CENTER
                 }
@@ -241,34 +274,12 @@ object WidgetBitmapRenderer {
         }
     }
 
-    private fun categoryGlowColorInt(category: MediaCategory): Int {
-        return when (category) {
-            MediaCategory.ANIME -> Color.parseColor("#FF0284C7")
-            MediaCategory.SERIES -> Color.parseColor("#FF8B3DFF")
-            MediaCategory.MOVIE -> Color.parseColor("#FF6E7185")
-            MediaCategory.ANIMATED -> Color.parseColor("#FFEA580C")
-            MediaCategory.MUSIC -> Color.parseColor("#FF7CA329")
-        }
-    }
-
-    private fun decodeSampledBitmapFromFile(path: String, reqWidth: Int, reqHeight: Int): Bitmap? {
-        return runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(path, bounds)
-            var inSampleSize = 1
-            if (bounds.outHeight > reqHeight || bounds.outWidth > reqWidth) {
-                val halfH = bounds.outHeight / 2
-                val halfW = bounds.outWidth / 2
-                while ((halfH / inSampleSize) >= reqHeight && (halfW / inSampleSize) >= reqWidth) {
-                    inSampleSize *= 2
-                }
-            }
-            val opts = BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
-            BitmapFactory.decodeFile(path, opts)
-        }.getOrNull()
-    }
-
-    private fun drawCenterCropBitmap(canvas: Canvas, bitmap: Bitmap, dest: RectF) {
+    private fun drawCenterCropBitmap(
+        canvas: Canvas,
+        bitmap: Bitmap,
+        dest: RectF,
+        paint: Paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    ) {
         val srcW = bitmap.width.toFloat().coerceAtLeast(1f)
         val srcH = bitmap.height.toFloat().coerceAtLeast(1f)
         val destRatio = dest.width() / dest.height()
@@ -283,7 +294,6 @@ object WidgetBitmapRenderer {
             val top = ((srcH - newH) * 0.5f).toInt()
             Rect(0, top, bitmap.width, (top + newH).toInt().coerceAtMost(bitmap.height))
         }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(bitmap, srcRect, dest, paint)
     }
 }

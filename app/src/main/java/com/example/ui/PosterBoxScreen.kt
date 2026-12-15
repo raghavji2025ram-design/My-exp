@@ -120,6 +120,7 @@ import com.example.model.AppLanguage
 import com.example.model.MediaCategory
 import com.example.model.SecretCards
 import com.example.model.UserProfile
+import com.example.ui.components.BackupVaultModal
 import com.example.ui.components.CardBackEditorModal
 import com.example.ui.components.CardBackTrackerOverlay
 import com.example.ui.components.CardNewsIconButton
@@ -194,10 +195,12 @@ fun PosterBoxScreen(
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/zip")
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         if (uri != null) {
             viewModel.exportCardsBackup(uri)
+        } else {
+            viewModel.cancelBackupPickerLaunch()
         }
     }
 
@@ -205,7 +208,7 @@ fun PosterBoxScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            viewModel.importCardsBackup(uri)
+            viewModel.onBackupFileSelectedForImport(uri)
         }
     }
 
@@ -226,6 +229,8 @@ fun PosterBoxScreen(
             !uiState.isNewsSheetOpen &&
             !uiState.isRegisterDialogOpen &&
             !uiState.isProfileCardOpen &&
+            !uiState.isWidgetStudioOpen &&
+            uiState.backupVaultDialogMode == null &&
             uiState.editingBackCard == null
     ) {
         viewModel.closeCategoryMenu()
@@ -777,11 +782,17 @@ fun PosterBoxScreen(
             onOpenMusicNotificationAccess = viewModel::openMusicNotificationSettings,
             onOpenWidgetStudio = viewModel::openWidgetStudio,
             onExportCards = {
-                val timestamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-                exportBackupLauncher.launch("my_exp_backup_$timestamp.zip")
+                viewModel.openExportVaultDialog()
             },
             onImportCards = {
-                importBackupLauncher.launch(arrayOf("*/*"))
+                importBackupLauncher.launch(
+                    arrayOf(
+                        "application/octet-stream",
+                        "application/zip",
+                        "application/x-zip-compressed",
+                        "*/*"
+                    )
+                )
             }
         )
 
@@ -902,6 +913,7 @@ fun PosterBoxScreen(
                 }
             },
             auraSummaryPill = "${auraProfile.topPercentLabel} • ${auraProfile.tierBadge}",
+            dominantCategory = auraProfile.dominantCategory,
             onOpenWidgetStudio = viewModel::openWidgetStudio,
             onDismiss = viewModel::closeProfileCard
         )
@@ -922,8 +934,30 @@ fun PosterBoxScreen(
             onToggleUseBanner = viewModel::setWidgetUseProfileBanner,
             onSyncLiveBenchmark = viewModel::syncWidgetBenchmarkNow,
             onPinHomeWidget = viewModel::pinHomeWidget,
-            onSelectCategory = viewModel::selectCategory,
+            onSelectCategory = viewModel::openCategoryFromWidget,
             onDismiss = viewModel::closeWidgetStudio
+        )
+
+        // AES-256 Encrypted Vault Export & Password/Merge Import Modal
+        BackupVaultModal(
+            dialogMode = uiState.backupVaultDialogMode,
+            envelopeType = uiState.pendingImportEnvelopeType,
+            fileSizeBytes = uiState.pendingImportSizeBytes,
+            importMode = uiState.backupImportMode,
+            wrongPassword = uiState.backupWrongPassword,
+            isProcessing = uiState.isProcessingBackup,
+            totalCardsCount = uiState.totalSavedCardsCount,
+            isHinglish = isHinglish,
+            onSelectImportMode = viewModel::setBackupImportMode,
+            onConfirmExport = { password ->
+                viewModel.prepareExportVaultAndLaunch(password) {
+                    val timestamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                    exportBackupLauncher.launch("my_exp_vault_$timestamp.myexp")
+                }
+            },
+            onConfirmImport = viewModel::confirmImportBackupVault,
+            onPasswordChanged = viewModel::clearBackupWrongPassword,
+            onDismiss = viewModel::dismissBackupVaultDialog
         )
 
         // First-launch / editable profile registration modal

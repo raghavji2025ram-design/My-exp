@@ -6,25 +6,29 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
 import android.widget.RemoteViews
 import com.example.MainActivity
 import com.example.R
 import com.example.data.PosterRepository
-import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
 import com.example.model.MediaCategory
+import com.example.model.SecretCards
+import com.example.ui.theme.BannerGradientExtractor
+import com.example.ui.theme.BannerGradientPalette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.roundToInt
 
 /**
  * MY EXP Home Screen AppWidgetProvider.
- * Displays the user's Profile Picture, Name, Global Internet Percentile, Prestige Aura Line,
- * and separate live Experience/Favorites stats for all 5 categories (Anime, Series, Movie, Animated, Music).
+ * Renders the squircle banner-gradient aura mesh frame, overlapping circular PFP, Name,
+ * jet-black 5-slot Experience/Favorites capsule strip, and bottom prestige bio & internet percentile lines.
  */
 class MyExpWidgetProvider : AppWidgetProvider() {
 
@@ -74,6 +78,11 @@ class MyExpWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    private data class BannerResolution(
+        val path: String?,
+        val isSecret: Boolean
+    )
+
     companion object {
         const val EXTRA_OPEN_CATEGORY = "extra_open_category"
 
@@ -107,28 +116,41 @@ class MyExpWidgetProvider : AppWidgetProvider() {
                 benchmark = benchmark
             )
             val isLight = state.settings.themeMode == AppThemeMode.LIGHT
-            val isHinglish = state.settings.language == AppLanguage.HINGLISH
-
-            val bannerPath = resolveBannerPath(state)
-            val backdropBitmap = WidgetBitmapRenderer.renderBackdropBitmap(
+            val banner = resolveBanner(state)
+            val bannerGradient = BannerGradientExtractor.extractForBannerBlocking(
                 context = context,
-                bannerPath = bannerPath,
-                useBanner = state.settings.widgetUseProfileBanner,
-                dominantCategory = aura.dominantCategory,
-                isLightTheme = isLight
+                bannerPath = banner.path,
+                isSecretBanner = banner.isSecret,
+                fallbackCategory = aura.dominantCategory
             )
             val avatarBitmap = WidgetBitmapRenderer.renderCircularAvatarBitmap(
                 userProfile = state.userProfile,
                 dominantCategory = aura.dominantCategory,
-                isLightTheme = isLight
+                isLightTheme = isLight,
+                bannerGradient = bannerGradient
             )
 
+            val backdropBySize = mutableMapOf<Pair<Int, Int>, Bitmap?>()
             appWidgetIds.forEach { widgetId ->
+                val options = runCatching { appWidgetManager.getAppWidgetOptions(widgetId) }.getOrNull()
+                val targetSize = resolveTargetBackdropSize(options)
+                val backdropBitmap = backdropBySize.getOrPut(targetSize) {
+                    WidgetBitmapRenderer.renderBackdropBitmap(
+                        context = context,
+                        bannerPath = banner.path,
+                        isSecretBanner = banner.isSecret,
+                        useBanner = state.settings.widgetUseProfileBanner,
+                        dominantCategory = aura.dominantCategory,
+                        isLightTheme = isLight,
+                        bannerGradient = bannerGradient,
+                        targetWidth = targetSize.first,
+                        targetHeight = targetSize.second
+                    )
+                }
                 val views = buildRemoteViews(
                     context = context,
                     aura = aura,
-                    isLight = isLight,
-                    isHinglish = isHinglish,
+                    bannerGradient = bannerGradient,
                     backdropBitmap = backdropBitmap,
                     avatarBitmap = avatarBitmap
                 )
@@ -136,28 +158,41 @@ class MyExpWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun resolveBannerPath(state: PosterRepository.PersistedState): String? {
+        private fun resolveTargetBackdropSize(options: Bundle?): Pair<Int, Int> {
+            val minW = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
+            val minH = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+            if (minW <= 0 || minH <= 0) {
+                return 380 to 276
+            }
+            val ratio = (minW.toFloat() / minH.toFloat()).coerceIn(1.1f, 2.0f)
+            val targetH = 276
+            val targetW = (targetH * ratio).roundToInt().coerceIn(320, 480)
+            return targetW to targetH
+        }
+
+        private fun resolveBanner(state: PosterRepository.PersistedState): BannerResolution {
             val selectedId = state.userProfile.bannerCardId
             if (!selectedId.isNullOrBlank()) {
                 MediaCategory.entries.forEach { cat ->
                     val col = state.categories[cat] ?: return@forEach
                     val card = col.favorites.firstOrNull { !it.isPlaceholder && it.id == selectedId }
                     if (card != null) {
-                        val path = card.frontPath ?: card.backPath
-                        if (!path.isNullOrBlank() && File(path).exists()) return path
+                        val isSecret = card.sourceResultId == SecretCards.RAGHAV_CARD_ID
+                        val path = (card.frontPath ?: card.backPath)?.takeIf { File(it).exists() }
+                        return BannerResolution(path = path, isSecret = isSecret)
                     }
                 }
             }
-            return state.userProfile.bannerImagePath?.takeIf { File(it).exists() }
+            val fallbackPath = state.userProfile.bannerImagePath?.takeIf { File(it).exists() }
+            return BannerResolution(path = fallbackPath, isSecret = false)
         }
 
         private fun buildRemoteViews(
             context: Context,
             aura: TasteAuraProfile,
-            isLight: Boolean,
-            isHinglish: Boolean,
-            backdropBitmap: android.graphics.Bitmap?,
-            avatarBitmap: android.graphics.Bitmap?
+            bannerGradient: BannerGradientPalette,
+            backdropBitmap: Bitmap?,
+            avatarBitmap: Bitmap?
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_my_exp)
 
@@ -168,56 +203,32 @@ class MyExpWidgetProvider : AppWidgetProvider() {
                 views.setImageViewBitmap(R.id.widget_avatar_image, avatarBitmap)
             }
 
-            val primaryTextColor = if (isLight) Color.parseColor("#FF111215") else Color.parseColor("#FFF8F8F8")
-            val secondaryTextColor = if (isLight) Color.parseColor("#FF4A5162") else Color.parseColor("#D6E4EEF8")
-            val mutedTextColor = if (isLight) Color.parseColor("#FF5F6677") else Color.parseColor("#FFB5C4D6")
-            val accentColor = WidgetBitmapRenderer.categoryAccentColorInt(aura.dominantCategory, isLight)
+            val darkAccentColor = if (bannerGradient.isFromBanner) {
+                bannerGradient.darkAccentColorInt
+            } else {
+                WidgetBitmapRenderer.categoryAccentColorInt(
+                    category = aura.dominantCategory,
+                    isLightTheme = true
+                )
+            }
 
             views.setTextViewText(R.id.widget_user_name, aura.displayName)
-            views.setTextColor(R.id.widget_user_name, primaryTextColor)
+            views.setTextColor(R.id.widget_user_name, Color.parseColor("#FF111318"))
 
             views.setTextViewText(R.id.widget_top_percent_pill, aura.topPercentLabel)
-            views.setTextColor(
-                R.id.widget_top_percent_pill,
-                if (isLight) primaryTextColor else Color.parseColor("#FFF8F8F8")
-            )
+            views.setTextColor(R.id.widget_top_percent_pill, darkAccentColor)
 
-            views.setTextViewText(R.id.widget_handle_tier, "${aura.handle} • ${aura.tierBadge}")
-            views.setTextColor(R.id.widget_handle_tier, secondaryTextColor)
-
-            val cardsText = if (aura.totalCards == 1) {
-                context.getString(R.string.profile_cards_single)
-            } else {
-                context.getString(R.string.profile_cards_plural, aura.totalCards)
-            }
-            views.setTextViewText(R.id.widget_total_cards, cardsText)
-            views.setTextColor(R.id.widget_total_cards, mutedTextColor)
-
-            val expLabel = if (isHinglish) "EXPERIENCE" else "EXPERIENCE"
-            views.setTextViewText(R.id.widget_experience_label, expLabel)
-            views.setTextColor(R.id.widget_experience_label, primaryTextColor)
-
-            views.setTextViewText(R.id.widget_internet_compare, aura.globalComparisonLine)
-            views.setTextColor(R.id.widget_internet_compare, accentColor)
+            views.setTextViewText(R.id.widget_handle_tier, "• ${aura.tierBadge}")
+            views.setTextColor(R.id.widget_handle_tier, Color.parseColor("#FF5F6677"))
 
             views.setTextViewText(R.id.widget_aura_line, aura.auraHeadline)
-            views.setTextColor(R.id.widget_aura_line, secondaryTextColor)
+            views.setTextColor(R.id.widget_aura_line, Color.parseColor("#FF525866"))
 
-            // Contrasting bottom strip matching reference image wireframe
-            val stripCountColor: Int
-            val stripSubColor: Int
-            if (isLight) {
-                views.setInt(R.id.widget_sections_strip, "setBackgroundResource", R.drawable.widget_bottom_strip_dark)
-                stripCountColor = Color.parseColor("#FFF8F8F8")
-                stripSubColor = Color.parseColor("#FFB6C0D0")
-            } else {
-                views.setInt(R.id.widget_sections_strip, "setBackgroundResource", R.drawable.widget_bottom_strip_light)
-                stripCountColor = Color.parseColor("#FF111215")
-                stripSubColor = Color.parseColor("#FF525866")
-            }
+            views.setTextViewText(R.id.widget_internet_compare, aura.globalComparisonLine)
+            views.setTextColor(R.id.widget_internet_compare, Color.parseColor("#FF151822"))
 
             val breakdownByCat = aura.sections.associateBy { it.category }
-            bindCategoryColumn(
+            bindCategorySlot(
                 context = context,
                 views = views,
                 category = MediaCategory.ANIME,
@@ -225,12 +236,9 @@ class MyExpWidgetProvider : AppWidgetProvider() {
                 containerId = R.id.widget_sec_anime,
                 labelId = R.id.widget_sec_anime_label,
                 countId = R.id.widget_sec_anime_count,
-                subId = R.id.widget_sec_anime_sub,
-                isLightStrip = !isLight,
-                countColor = stripCountColor,
-                subColor = stripSubColor
+                subId = R.id.widget_sec_anime_sub
             )
-            bindCategoryColumn(
+            bindCategorySlot(
                 context = context,
                 views = views,
                 category = MediaCategory.SERIES,
@@ -238,12 +246,9 @@ class MyExpWidgetProvider : AppWidgetProvider() {
                 containerId = R.id.widget_sec_series,
                 labelId = R.id.widget_sec_series_label,
                 countId = R.id.widget_sec_series_count,
-                subId = R.id.widget_sec_series_sub,
-                isLightStrip = !isLight,
-                countColor = stripCountColor,
-                subColor = stripSubColor
+                subId = R.id.widget_sec_series_sub
             )
-            bindCategoryColumn(
+            bindCategorySlot(
                 context = context,
                 views = views,
                 category = MediaCategory.MOVIE,
@@ -251,12 +256,9 @@ class MyExpWidgetProvider : AppWidgetProvider() {
                 containerId = R.id.widget_sec_movie,
                 labelId = R.id.widget_sec_movie_label,
                 countId = R.id.widget_sec_movie_count,
-                subId = R.id.widget_sec_movie_sub,
-                isLightStrip = !isLight,
-                countColor = stripCountColor,
-                subColor = stripSubColor
+                subId = R.id.widget_sec_movie_sub
             )
-            bindCategoryColumn(
+            bindCategorySlot(
                 context = context,
                 views = views,
                 category = MediaCategory.ANIMATED,
@@ -264,12 +266,9 @@ class MyExpWidgetProvider : AppWidgetProvider() {
                 containerId = R.id.widget_sec_animated,
                 labelId = R.id.widget_sec_animated_label,
                 countId = R.id.widget_sec_animated_count,
-                subId = R.id.widget_sec_animated_sub,
-                isLightStrip = !isLight,
-                countColor = stripCountColor,
-                subColor = stripSubColor
+                subId = R.id.widget_sec_animated_sub
             )
-            bindCategoryColumn(
+            bindCategorySlot(
                 context = context,
                 views = views,
                 category = MediaCategory.MUSIC,
@@ -277,10 +276,7 @@ class MyExpWidgetProvider : AppWidgetProvider() {
                 containerId = R.id.widget_sec_music,
                 labelId = R.id.widget_sec_music_label,
                 countId = R.id.widget_sec_music_count,
-                subId = R.id.widget_sec_music_sub,
-                isLightStrip = !isLight,
-                countColor = stripCountColor,
-                subColor = stripSubColor
+                subId = R.id.widget_sec_music_sub
             )
 
             // Root click launches app normally
@@ -298,7 +294,7 @@ class MyExpWidgetProvider : AppWidgetProvider() {
             return views
         }
 
-        private fun bindCategoryColumn(
+        private fun bindCategorySlot(
             context: Context,
             views: RemoteViews,
             category: MediaCategory,
@@ -306,10 +302,7 @@ class MyExpWidgetProvider : AppWidgetProvider() {
             containerId: Int,
             labelId: Int,
             countId: Int,
-            subId: Int,
-            isLightStrip: Boolean,
-            countColor: Int,
-            subColor: Int
+            subId: Int
         ) {
             val total = breakdown?.totalCards ?: 0
             val favs = breakdown?.favoritesCount ?: 0
@@ -317,11 +310,11 @@ class MyExpWidgetProvider : AppWidgetProvider() {
             val progress = breakdown?.progressCount ?: 0
 
             val labelColor = when (category) {
-                MediaCategory.ANIME -> Color.parseColor(if (isLightStrip) "#FF0284C7" else "#FF60D5FF")
-                MediaCategory.SERIES -> Color.parseColor(if (isLightStrip) "#FF7B2FF7" else "#FFC084FC")
-                MediaCategory.MOVIE -> Color.parseColor(if (isLightStrip) "#FF111215" else "#FFE4E4EC")
-                MediaCategory.ANIMATED -> Color.parseColor(if (isLightStrip) "#FFD9480F" else "#FFFF9638")
-                MediaCategory.MUSIC -> Color.parseColor(if (isLightStrip) "#FF4A6B11" else "#FFBFE645")
+                MediaCategory.ANIME -> Color.parseColor("#FF60D5FF")
+                MediaCategory.SERIES -> Color.parseColor("#FFC084FC")
+                MediaCategory.MOVIE -> Color.parseColor("#FFF1F4F9")
+                MediaCategory.ANIMATED -> Color.parseColor("#FFFF9638")
+                MediaCategory.MUSIC -> Color.parseColor("#FFBFE645")
             }
 
             val subLabel = when {
@@ -332,9 +325,9 @@ class MyExpWidgetProvider : AppWidgetProvider() {
 
             views.setTextColor(labelId, labelColor)
             views.setTextViewText(countId, total.toString())
-            views.setTextColor(countId, countColor)
+            views.setTextColor(countId, Color.WHITE)
             views.setTextViewText(subId, subLabel)
-            views.setTextColor(subId, subColor)
+            views.setTextColor(subId, Color.parseColor("#FFB4BED0"))
 
             val catIntent = Intent(context, MainActivity::class.java).apply {
                 action = "com.example.ACTION_OPEN_CATEGORY_${category.name}"

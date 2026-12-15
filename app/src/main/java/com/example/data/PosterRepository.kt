@@ -494,10 +494,20 @@ class PosterRepository(private val context: Context) {
         }
     }
 
+    private fun isRealBackupCard(card: PosterCard): Boolean {
+        return !card.isPlaceholder && (
+            !card.frontPath.isNullOrBlank() ||
+                !card.backPath.isNullOrBlank() ||
+                card.title.isNotBlank() ||
+                !card.sourceResultId.isNullOrBlank()
+            )
+    }
+
     /**
-     * Exports all cards (across Anime/Series/Movie categories or provided lists) and their
-     * front/back image files into a portable ZIP backup at [destinationUri].
-     * Returns the total number of exported cards, or -1 if export failed.
+     * Exports all cards (across Anime/Series/Movie/Animated/Music), user profile + avatar/banner,
+     * and app settings into an AES-256-GCM encrypted `.myexp` vault (or ZIP archive) at [destinationUri].
+     * Writes atomically so failed exports never leave corrupted 0-byte files.
+     * Returns the total number of exported real cards, or -1 if export failed.
      */
     suspend fun exportBackup(
         destinationUri: Uri,
@@ -505,7 +515,10 @@ class PosterRepository(private val context: Context) {
         watching: List<PosterCard>,
         settings: PosterSettings,
         activeCategory: MediaCategory = MediaCategory.ANIME,
-        categories: Map<MediaCategory, CategoryCollection>? = null
+        categories: Map<MediaCategory, CategoryCollection>? = null,
+        userProfile: UserProfile? = null,
+        customPassword: String = "",
+        encryptVault: Boolean = true
     ): Int = withContext(Dispatchers.IO) {
         try {
             val imageMap = linkedMapOf<String, String>() // localPath -> archiveEntryName
@@ -514,13 +527,14 @@ class PosterRepository(private val context: Context) {
                 val file = File(path)
                 if (!file.exists() || !file.isFile) return ""
                 return imageMap.getOrPut(path) {
-                    "images/img_${imageMap.size + 1}_${file.name}"
+                    val safeName = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    "images/img_${imageMap.size + 1}_$safeName"
                 }
             }
 
             fun serializeBackupCards(cards: List<PosterCard>): JSONArray {
                 val array = JSONArray()
-                cards.filterNot { it.isPlaceholder }.forEach { card ->
+                cards.filter { isRealBackupCard(it) }.forEach { card ->
                     val obj = JSONObject().apply {
                         put("id", card.id)
                         put("title", card.title)
@@ -542,40 +556,66 @@ class PosterRepository(private val context: Context) {
 
             val categoriesJson = JSONObject()
             var totalExported = 0
-            if (categories != null && categories.isNotEmpty()) {
+            if (!categories.isNullOrEmpty()) {
                 MediaCategory.entries.forEach { cat ->
                     val col = categories[cat] ?: CategoryCollection()
-                    totalExported += col.favorites.count { !it.isPlaceholder } + col.watching.size
+                    val realFavs = col.favorites.filter { isRealBackupCard(it) }
+                    val realWatch = col.watching.filter { isRealBackupCard(it) }
+                    totalExported += realFavs.size + realWatch.size
                     categoriesJson.put(
                         cat.name,
                         JSONObject().apply {
-                            put("favorites", serializeBackupCards(col.favorites))
-                            put("watching", serializeBackupCards(col.watching))
+                            put("favorites", serializeBackupCards(realFavs))
+                            put("watching", serializeBackupCards(realWatch))
                         }
                     )
                 }
             } else {
-                totalExported = favorites.count { !it.isPlaceholder } + watching.size
+                totalExported = favorites.count { isRealBackupCard(it) } +
+                    watching.count { isRealBackupCard(it) }
+            }
+
+            val profileJson = userProfile?.let { profile ->
+                JSONObject().apply {
+                    put("firstName", profile.firstName)
+                    put("lastName", profile.lastName)
+                    put("avatarAsset", registerImage(profile.avatarPath))
+                    put("bannerCardId", profile.bannerCardId ?: "")
+                    put("bannerImageAsset", registerImage(profile.bannerImagePath))
+                    put("isRegistered", profile.isRegistered)
+                    put("hasPromptedRegister", profile.hasPromptedRegister)
+                }
             }
 
             val manifest = JSONObject().apply {
                 put("format", BACKUP_FORMAT)
-                put("schemaVersion", if (categories != null) 2 else BACKUP_SCHEMA_VERSION)
+                put("schemaVersion", BACKUP_VAULT_SCHEMA_VERSION)
                 put("exportedAt", System.currentTimeMillis())
                 put("activeCategory", activeCategory.name)
+                put("totalCardsCount", totalExported)
                 put("favorites", serializeBackupCards(favorites))
                 put("watching", serializeBackupCards(watching))
                 if (categoriesJson.length() > 0) {
                     put("categories", categoriesJson)
                 }
+                put("settings", serializeSettings(settings))
+                if (profileJson != null) {
+                    put("userProfile", profileJson)
+                }
             }
 
-            val outputStream = context.contentResolver.openOutputStream(destinationUri)
-                ?: return@withContext -1
-
-            ZipOutputStream(BufferedOutputStream(outputStream)).use { zip ->
+            // Build complete ZIP payload into buffer first so SAF destination is only written once valid
+            val zipBaos = ByteArrayOutputStream()
+            ZipOutputStream(BufferedOutputStream(zipBaos)).use { zip ->
+                val manifestBytes = manifest.toString().toByteArray(Charsets.UTF_8)
                 zip.putNextEntry(ZipEntry(BACKUP_MANIFEST_NAME))
-                zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
+                zip.write(manifestBytes)
+                zip.closeEntry()
+
+                val integrityDigest = BackupCryptoEngine.sha256Hex(manifestBytes)
+                    .toByteArray(Charsets.UTF_8)
+                zip.putNextEntry(ZipEntry(BACKUP_INTEGRITY_NAME))
+                zip.write(integrityDigest)
                 zip.closeEntry()
 
                 val buffer = ByteArray(16384)
@@ -596,8 +636,27 @@ class PosterRepository(private val context: Context) {
                 zip.finish()
             }
 
+            val rawArchiveBytes = zipBaos.toByteArray()
+            val finalBytes = if (encryptVault) {
+                BackupCryptoEngine.encrypt(rawArchiveBytes, customPassword)
+            } else {
+                rawArchiveBytes
+            }
+
+            val outputStream = context.contentResolver.openOutputStream(destinationUri, "w")
+                ?: context.contentResolver.openOutputStream(destinationUri)
+                ?: return@withContext -1
+
+            outputStream.use { stream ->
+                stream.write(finalBytes)
+                stream.flush()
+            }
+
             totalExported
         } catch (_: Exception) {
+            runCatching {
+                android.provider.DocumentsContract.deleteDocument(context.contentResolver, destinationUri)
+            }
             -1
         }
     }
@@ -605,61 +664,128 @@ class PosterRepository(private val context: Context) {
     data class ImportedBackup(
         val favorites: List<PosterCard>,
         val watching: List<PosterCard>,
-        val categories: Map<MediaCategory, CategoryCollection>? = null
+        val categories: Map<MediaCategory, CategoryCollection>? = null,
+        val userProfile: UserProfile? = null,
+        val settings: PosterSettings? = null,
+        val envelopeType: BackupEnvelopeType = BackupEnvelopeType.LEGACY_ZIP
     )
 
-    /**
-     * Imports a portable ZIP backup created by any version of MY EXP / Poster Box.
-     * Extracts embedded images into internal storage and reconstructs all cards safely.
-     */
-    suspend fun importBackup(sourceUri: Uri): ImportedBackup? = withContext(Dispatchers.IO) {
-        val extractedImages = mutableMapOf<String, String>() // zipEntryName -> newLocalPath
-        var manifestJson: String? = null
-        try {
-            val inputStream = context.contentResolver.openInputStream(sourceUri)
-                ?: return@withContext null
+    data class BackupFileInspection(
+        val envelopeType: BackupEnvelopeType,
+        val sizeBytes: Long
+    )
 
-            ZipInputStream(BufferedInputStream(inputStream)).use { zip ->
-                val buffer = ByteArray(16384)
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    val entryName = entry.name
-                    if (!entry.isDirectory) {
-                        if (entryName == BACKUP_MANIFEST_NAME) {
-                            val baos = ByteArrayOutputStream()
-                            while (true) {
-                                val read = zip.read(buffer)
-                                if (read <= 0) break
-                                baos.write(buffer, 0, read)
-                            }
-                            manifestJson = baos.toString(Charsets.UTF_8.name())
-                        } else if (entryName.startsWith("images/") && !entryName.contains("..")) {
-                            val safeBase = File(entryName).name.ifBlank { "img.jpg" }
-                            val outFile = File(postersDir, "imp_${UUID.randomUUID()}_$safeBase")
-                            BufferedOutputStream(FileOutputStream(outFile)).use { out ->
-                                while (true) {
-                                    val read = zip.read(buffer)
-                                    if (read <= 0) break
-                                    out.write(buffer, 0, read)
-                                }
-                            }
-                            extractedImages[entryName] = outFile.absolutePath
-                        }
-                    }
-                    zip.closeEntry()
+    sealed interface BackupImportOutcome {
+        data class Success(val backup: ImportedBackup) : BackupImportOutcome
+        data object WrongPassword : BackupImportOutcome
+        data object InvalidFile : BackupImportOutcome
+    }
+
+    suspend fun inspectBackupFile(sourceUri: Uri): BackupFileInspection = withContext(Dispatchers.IO) {
+        try {
+            val bytes = readUriBytes(sourceUri)
+                ?: return@withContext BackupFileInspection(BackupEnvelopeType.INVALID, 0L)
+            BackupFileInspection(
+                envelopeType = BackupCryptoEngine.inspectEnvelope(bytes),
+                sizeBytes = bytes.size.toLong()
+            )
+        } catch (_: Exception) {
+            BackupFileInspection(BackupEnvelopeType.INVALID, 0L)
+        }
+    }
+
+    /**
+     * Imports either an AES-256-GCM encrypted `.myexp` vault or a legacy unencrypted `.zip` backup.
+     * Supports optional user passphrase, validates SHA-256 manifest integrity when present,
+     * extracts images cleanly, and rolls back temp files on any error.
+     */
+    suspend fun importBackupWithOutcome(
+        sourceUri: Uri,
+        customPassword: String = ""
+    ): BackupImportOutcome = withContext(Dispatchers.IO) {
+        val extractedImages = mutableMapOf<String, String>() // normalized zipEntryName -> newLocalPath
+        var manifestBytes: ByteArray? = null
+        var recordedSha256: String? = null
+        try {
+            val rawBytes = readUriBytes(sourceUri) ?: return@withContext BackupImportOutcome.InvalidFile
+            val decryptResult = BackupCryptoEngine.decrypt(rawBytes, customPassword)
+            val plainZipBytes: ByteArray
+            val envelopeType: BackupEnvelopeType
+            when (decryptResult) {
+                is BackupDecryptResult.WrongPassword -> return@withContext BackupImportOutcome.WrongPassword
+                is BackupDecryptResult.InvalidOrCorrupted -> return@withContext BackupImportOutcome.InvalidFile
+                is BackupDecryptResult.Success -> {
+                    plainZipBytes = decryptResult.plainZipBytes
+                    envelopeType = decryptResult.envelopeType
                 }
             }
 
-            val rawManifest = manifestJson ?: return@withContext null
-            val root = JSONObject(rawManifest)
+            java.io.ByteArrayInputStream(plainZipBytes).use { bais ->
+                ZipInputStream(BufferedInputStream(bais)).use { zip ->
+                    val buffer = ByteArray(16384)
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        val normalizedName = entry.name
+                            .replace('\\', '/')
+                            .removePrefix("./")
+                            .trimStart('/')
+                        if (!entry.isDirectory && !normalizedName.contains("..")) {
+                            when {
+                                normalizedName == BACKUP_MANIFEST_NAME -> {
+                                    manifestBytes = readZipEntryBytes(zip, buffer)
+                                }
+                                normalizedName == BACKUP_INTEGRITY_NAME -> {
+                                    recordedSha256 = readZipEntryBytes(zip, buffer)
+                                        .toString(Charsets.UTF_8)
+                                        .trim()
+                                }
+                                normalizedName.startsWith("images/") -> {
+                                    val safeBase = File(normalizedName).name
+                                        .ifBlank { "img.jpg" }
+                                        .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                    val outFile = File(postersDir, "imp_${UUID.randomUUID()}_$safeBase")
+                                    BufferedOutputStream(FileOutputStream(outFile)).use { out ->
+                                        while (true) {
+                                            val read = zip.read(buffer)
+                                            if (read <= 0) break
+                                            out.write(buffer, 0, read)
+                                        }
+                                    }
+                                    if (outFile.length() > 0L) {
+                                        extractedImages[normalizedName] = outFile.absolutePath
+                                    } else {
+                                        outFile.delete()
+                                    }
+                                }
+                            }
+                        }
+                        zip.closeEntry()
+                    }
+                }
+            }
+
+            val actualManifestBytes = manifestBytes ?: run {
+                cleanupExtracted(extractedImages)
+                return@withContext BackupImportOutcome.InvalidFile
+            }
+            if (!recordedSha256.isNullOrBlank()) {
+                val actualSha = BackupCryptoEngine.sha256Hex(actualManifestBytes)
+                if (!actualSha.equals(recordedSha256, ignoreCase = true)) {
+                    cleanupExtracted(extractedImages)
+                    return@withContext BackupImportOutcome.InvalidFile
+                }
+            }
+
+            val root = JSONObject(actualManifestBytes.toString(Charsets.UTF_8))
             if (root.optString("format") != BACKUP_FORMAT) {
-                extractedImages.values.forEach { File(it).delete() }
-                return@withContext null
+                cleanupExtracted(extractedImages)
+                return@withContext BackupImportOutcome.InvalidFile
             }
 
             fun resolveAssetPath(assetName: String): String? {
                 if (assetName.isBlank()) return null
-                return extractedImages[assetName]?.takeIf { File(it).exists() }
+                val normalized = assetName.replace('\\', '/').removePrefix("./").trimStart('/')
+                return extractedImages[normalized]?.takeIf { File(it).exists() }
             }
 
             fun parseBackupCards(array: JSONArray?): List<PosterCard> {
@@ -678,23 +804,24 @@ class PosterRepository(private val context: Context) {
                     } else {
                         null
                     }
-                    result.add(
-                        PosterCard(
-                            id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
-                            title = obj.optString("title", ""),
-                            frontPath = resolveAssetPath(frontAsset),
-                            backPath = resolveAssetPath(backAsset),
-                            isPlaceholder = false,
-                            sourceWatchingId = obj.optString("sourceWatchingId").takeIf { it.isNotBlank() },
-                            sourceResultId = obj.optString("sourceResultId").takeIf { it.isNotBlank() },
-                            releaseYear = obj.optString("releaseYear", ""),
-                            activeSeason = parsedActiveSeason,
-                            seasonCount = maxOf(parsedSeasonCount, parsedActiveSeason, episodes.keys.maxOrNull() ?: 1),
-                            seasonEpisodes = episodes,
-                            rating = parsedRating,
-                            oneLineNote = sanitizeOneLineNote(obj.optString("oneLineNote", ""))
-                        )
+                    val parsedCard = PosterCard(
+                        id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                        title = obj.optString("title", ""),
+                        frontPath = resolveAssetPath(frontAsset),
+                        backPath = resolveAssetPath(backAsset),
+                        isPlaceholder = false,
+                        sourceWatchingId = obj.optString("sourceWatchingId").takeIf { it.isNotBlank() },
+                        sourceResultId = obj.optString("sourceResultId").takeIf { it.isNotBlank() },
+                        releaseYear = obj.optString("releaseYear", ""),
+                        activeSeason = parsedActiveSeason,
+                        seasonCount = maxOf(parsedSeasonCount, parsedActiveSeason, episodes.keys.maxOrNull() ?: 1),
+                        seasonEpisodes = episodes,
+                        rating = parsedRating,
+                        oneLineNote = sanitizeOneLineNote(obj.optString("oneLineNote", ""))
                     )
+                    if (isRealBackupCard(parsedCard)) {
+                        result.add(parsedCard)
+                    }
                 }
                 return result
             }
@@ -720,15 +847,84 @@ class PosterRepository(private val context: Context) {
                 null
             }
 
-            ImportedBackup(
-                favorites = importedFavorites,
-                watching = importedWatching,
-                categories = importedCategories
+            val profileJson = root.optJSONObject("userProfile")
+            val importedProfile = if (profileJson != null) {
+                val restoredBannerCardId = profileJson.optString("bannerCardId").takeIf { it.isNotBlank() }
+                val remappedBannerPath = resolveAssetPath(profileJson.optString("bannerImageAsset"))
+                    ?: restoredBannerCardId?.let { id ->
+                        val allFavs = importedCategories?.values?.flatMap { it.favorites } ?: importedFavorites
+                        allFavs.firstOrNull { it.id == id }?.let { it.frontPath ?: it.backPath }
+                    }
+                UserProfile(
+                    firstName = profileJson.optString("firstName", ""),
+                    lastName = profileJson.optString("lastName", ""),
+                    avatarPath = resolveAssetPath(profileJson.optString("avatarAsset")),
+                    bannerCardId = restoredBannerCardId,
+                    bannerImagePath = remappedBannerPath,
+                    isRegistered = profileJson.optBoolean("isRegistered", false),
+                    hasPromptedRegister = profileJson.optBoolean("hasPromptedRegister", false)
+                )
+            } else {
+                null
+            }
+
+            val importedSettings = root.optJSONObject("settings")?.let { parseSettings(it) }
+
+            BackupImportOutcome.Success(
+                ImportedBackup(
+                    favorites = importedFavorites,
+                    watching = importedWatching,
+                    categories = importedCategories,
+                    userProfile = importedProfile,
+                    settings = importedSettings,
+                    envelopeType = envelopeType
+                )
             )
         } catch (_: Exception) {
-            extractedImages.values.forEach { runCatching { File(it).delete() } }
-            null
+            cleanupExtracted(extractedImages)
+            BackupImportOutcome.InvalidFile
         }
+    }
+
+    /**
+     * Backward-compatible wrapper returning [ImportedBackup] or null on failure.
+     */
+    suspend fun importBackup(
+        sourceUri: Uri,
+        customPassword: String = ""
+    ): ImportedBackup? {
+        return when (val outcome = importBackupWithOutcome(sourceUri, customPassword)) {
+            is BackupImportOutcome.Success -> outcome.backup
+            else -> null
+        }
+    }
+
+    private fun readUriBytes(uri: Uri): ByteArray? {
+        val stream = context.contentResolver.openInputStream(uri) ?: return null
+        return stream.use { input ->
+            val baos = ByteArrayOutputStream()
+            val buffer = ByteArray(16384)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                baos.write(buffer, 0, read)
+            }
+            baos.toByteArray()
+        }
+    }
+
+    private fun readZipEntryBytes(zip: ZipInputStream, buffer: ByteArray): ByteArray {
+        val baos = ByteArrayOutputStream()
+        while (true) {
+            val read = zip.read(buffer)
+            if (read <= 0) break
+            baos.write(buffer, 0, read)
+        }
+        return baos.toByteArray()
+    }
+
+    private fun cleanupExtracted(extractedImages: Map<String, String>) {
+        extractedImages.values.forEach { runCatching { File(it).delete() } }
     }
 
     private fun decodeBitmapWithOrientation(uri: Uri): Bitmap? {
@@ -1008,7 +1204,9 @@ class PosterRepository(private val context: Context) {
         private const val AVATAR_JPEG_QUALITY = 88
         private const val BACKUP_FORMAT = "my_exp_backup"
         private const val BACKUP_SCHEMA_VERSION = 1
+        private const val BACKUP_VAULT_SCHEMA_VERSION = 3
         private const val BACKUP_MANIFEST_NAME = "manifest.json"
+        private const val BACKUP_INTEGRITY_NAME = "integrity.sha256"
         const val INITIAL_WATCHING_CARDS = 6
     }
 }

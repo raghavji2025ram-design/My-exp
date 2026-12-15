@@ -255,6 +255,11 @@ data class FavoriteBannerOption(
     val imagePath: String
 )
 
+enum class BackupVaultDialogMode {
+    EXPORT,
+    IMPORT
+}
+
 data class PosterBoxUiState(
     val activeCategory: MediaCategory = MediaCategory.ANIME,
     val isCategoryMenuOpen: Boolean = false,
@@ -300,6 +305,13 @@ data class PosterBoxUiState(
     val detectedNowPlayingLabel: String? = null,
     val widgetBenchmark: com.example.widget.InternetBenchmarkSnapshot = com.example.widget.InternetBenchmarkSnapshot(),
     val isSyncingWidgetBenchmark: Boolean = false,
+    val backupVaultDialogMode: BackupVaultDialogMode? = null,
+    val pendingImportUriString: String? = null,
+    val pendingImportEnvelopeType: com.example.data.BackupEnvelopeType = com.example.data.BackupEnvelopeType.ENCRYPTED_APP_KEY,
+    val pendingImportSizeBytes: Long = 0L,
+    val backupImportMode: com.example.data.BackupImportMode = com.example.data.BackupImportMode.MERGE,
+    val backupWrongPassword: Boolean = false,
+    val isProcessingBackup: Boolean = false,
     val activeToast: ToastData? = null
 ) {
     /** Count only real user favorites, never empty placeholder slots. */

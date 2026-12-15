@@ -6,10 +6,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -20,7 +23,10 @@ import android.text.TextUtils
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import com.example.R
+import com.example.model.MediaCategory
 import com.example.model.UserProfile
+import com.example.ui.theme.BannerGradientExtractor
+import com.example.ui.theme.BannerGradientPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -31,9 +37,9 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
- * Renders the user's MY EXP Profile Card as a clean PNG image, saves a copy to device
- * Pictures (zero storage permissions needed on Android 10+), and returns a FileProvider
- * URI ready for Android Sharesheet sharing.
+ * Renders the user's MY EXP Profile Card as a clean PNG image tinted with the exact
+ * Profile Banner gradient palette, saves a copy to device Pictures, and returns a
+ * FileProvider URI ready for Android Sharesheet sharing.
  */
 object ProfileCardExporter {
 
@@ -48,17 +54,27 @@ object ProfileCardExporter {
         bannerPath: String?,
         totalCards: Int,
         isLightTheme: Boolean,
-        accentColorInt: Int
+        accentColorInt: Int,
+        isSecretBanner: Boolean = false,
+        dominantCategory: MediaCategory = MediaCategory.ANIME
     ): ExportResult? = withContext(Dispatchers.IO) {
         var cardBitmap: Bitmap? = null
         try {
+            val bannerGradient = BannerGradientExtractor.extractForBannerBlocking(
+                context = context,
+                bannerPath = bannerPath,
+                isSecretBanner = isSecretBanner,
+                fallbackCategory = dominantCategory
+            )
             cardBitmap = renderProfileCardBitmap(
                 context = context,
                 profile = profile,
                 bannerPath = bannerPath,
+                isSecretBanner = isSecretBanner,
                 totalCards = totalCards,
                 isLightTheme = isLightTheme,
-                accentColorInt = accentColorInt
+                accentColorInt = accentColorInt,
+                bannerGradient = bannerGradient
             )
 
             // 1. Write PNG to cacheDir/shared_cards/ for FileProvider sharing
@@ -130,9 +146,11 @@ object ProfileCardExporter {
         context: Context,
         profile: UserProfile,
         bannerPath: String?,
+        isSecretBanner: Boolean,
         totalCards: Int,
         isLightTheme: Boolean,
-        accentColorInt: Int
+        accentColorInt: Int,
+        bannerGradient: BannerGradientPalette
     ): Bitmap {
         val width = 1080
         val height = 980
@@ -143,11 +161,22 @@ object ProfileCardExporter {
         val cardBg = if (isLightTheme) Color.parseColor("#FFFFFF") else Color.parseColor("#14151B")
         val primaryText = if (isLightTheme) Color.parseColor("#111318") else Color.parseColor("#F5F7FA")
         val secondaryText = if (isLightTheme) Color.parseColor("#5C6473") else Color.parseColor("#9DA5B4")
-        val pillBg = if (isLightTheme) Color.parseColor("#111318") else accentColorInt
-        val pillText = if (isLightTheme) Color.parseColor("#FFFFFF") else Color.parseColor("#0B0C10")
 
-        // Backdrop
+        // Outer ambient banner-gradient canvas backdrop
         canvas.drawColor(outerBg)
+        val outerWashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                intArrayOf(
+                    BannerGradientExtractor.withAlpha(bannerGradient.primaryColorInt, if (isLightTheme) 96 else 110),
+                    BannerGradientExtractor.withAlpha(bannerGradient.secondaryColorInt, if (isLightTheme) 72 else 82),
+                    BannerGradientExtractor.withAlpha(bannerGradient.tertiaryColorInt, if (isLightTheme) 56 else 60)
+                ),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), outerWashPaint)
 
         // Card container
         val cardMargin = 48f
@@ -156,10 +185,41 @@ object ProfileCardExporter {
         val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg }
         canvas.drawRoundRect(cardRect, cardRadius, cardRadius, cardPaint)
 
+        // Matching banner-gradient top wash inside card
+        val cardPath = Path().apply {
+            addRoundRect(cardRect, cardRadius, cardRadius, Path.Direction.CW)
+        }
+        canvas.save()
+        canvas.clipPath(cardPath)
+        val innerGradientWash = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                cardRect.left, cardRect.top, cardRect.left, cardRect.bottom,
+                intArrayOf(
+                    BannerGradientExtractor.withAlpha(bannerGradient.primaryColorInt, if (isLightTheme) 58 else 74),
+                    BannerGradientExtractor.withAlpha(bannerGradient.secondaryColorInt, if (isLightTheme) 34 else 40),
+                    BannerGradientExtractor.withAlpha(bannerGradient.tertiaryColorInt, if (isLightTheme) 16 else 20),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.42f, 0.78f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(cardRect, innerGradientWash)
+        canvas.restore()
+
         val cardBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 3f
-            color = if (isLightTheme) Color.parseColor("#16000000") else Color.parseColor("#33FFFFFF")
+            strokeWidth = 3.5f
+            shader = LinearGradient(
+                cardRect.left, cardRect.top, cardRect.right, cardRect.bottom,
+                intArrayOf(
+                    BannerGradientExtractor.withAlpha(bannerGradient.primaryColorInt, if (isLightTheme) 165 else 190),
+                    BannerGradientExtractor.withAlpha(bannerGradient.secondaryColorInt, if (isLightTheme) 140 else 160),
+                    BannerGradientExtractor.withAlpha(bannerGradient.tertiaryColorInt, if (isLightTheme) 120 else 140)
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
         }
         canvas.drawRoundRect(cardRect, cardRadius, cardRadius, cardBorderPaint)
 
@@ -178,18 +238,22 @@ object ProfileCardExporter {
         canvas.save()
         canvas.clipPath(bannerClip)
 
-        val bannerBmp = bannerPath?.takeIf { File(it).exists() }?.let {
-            runCatching { BitmapFactory.decodeFile(it) }.getOrNull()
+        val bannerBmp = when {
+            isSecretBanner -> BannerGradientExtractor.decodeRawSampledBitmap(
+                context, R.raw.secret_raghav_card, 1020, 520
+            )
+            bannerPath?.takeIf { File(it).exists() } != null -> BannerGradientExtractor.decodeNormalizedBitmapFromFile(
+                bannerPath, 1020, 520
+            )
+            else -> null
         }
         if (bannerBmp != null) {
             drawCenterCropBitmap(canvas, bannerBmp, bannerRect)
             bannerBmp.recycle()
         } else {
-            val defaultGifBmp = runCatching {
-                context.resources.openRawResource(R.raw.default_profile_banner).use { stream ->
-                    BitmapFactory.decodeStream(stream)
-                }
-            }.getOrNull()
+            val defaultGifBmp = BannerGradientExtractor.decodeRawSampledBitmap(
+                context, R.raw.default_profile_banner, 1020, 520
+            )
             if (defaultGifBmp != null) {
                 drawCenterCropBitmap(canvas, defaultGifBmp, bannerRect)
                 defaultGifBmp.recycle()
@@ -199,15 +263,44 @@ object ProfileCardExporter {
         }
         canvas.restore()
 
+        val bannerStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+            shader = LinearGradient(
+                bannerRect.left, bannerRect.top, bannerRect.right, bannerRect.bottom,
+                bannerGradient.primaryColorInt,
+                bannerGradient.secondaryColorInt,
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRoundRect(bannerRect, bannerRadius, bannerRadius, bannerStrokePaint)
+
         // Avatar circle overlapping bottom-left of banner
         val avatarDiameter = 236f
         val avatarRadius = avatarDiameter * 0.5f
         val avatarCenterX = bannerRect.left + 44f + avatarRadius
         val avatarCenterY = bannerRect.bottom
 
-        // Outer ring matching card bg
+        // Outer ring matching card bg + glowing banner gradient border
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg }
-        canvas.drawCircle(avatarCenterX, avatarCenterY, avatarRadius + 14f, ringPaint)
+        canvas.drawCircle(avatarCenterX, avatarCenterY, avatarRadius + 15f, ringPaint)
+
+        val ringBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 5f
+            shader = LinearGradient(
+                avatarCenterX - avatarRadius, avatarCenterY - avatarRadius,
+                avatarCenterX + avatarRadius, avatarCenterY + avatarRadius,
+                intArrayOf(
+                    bannerGradient.primaryColorInt,
+                    bannerGradient.secondaryColorInt,
+                    bannerGradient.tertiaryColorInt
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(avatarCenterX, avatarCenterY, avatarRadius + 13f, ringBorderPaint)
 
         // Avatar content
         val avatarRect = RectF(
@@ -221,18 +314,23 @@ object ProfileCardExporter {
         canvas.clipPath(avatarClip)
 
         val avatarBmp = profile.avatarPath?.takeIf { File(it).exists() }?.let {
-            runCatching { BitmapFactory.decodeFile(it) }.getOrNull()
+            BannerGradientExtractor.decodeNormalizedBitmapFromFile(it, 360, 360)
         }
         if (avatarBmp != null) {
             drawCenterCropBitmap(canvas, avatarBmp, avatarRect)
             avatarBmp.recycle()
         } else {
             val fallbackBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isLightTheme) Color.parseColor("#E6EAF2") else Color.parseColor("#232530")
+                shader = RadialGradient(
+                    avatarCenterX, avatarCenterY, avatarRadius,
+                    BannerGradientExtractor.withAlpha(bannerGradient.secondaryColorInt, 90),
+                    if (isLightTheme) Color.parseColor("#E6EAF2") else Color.parseColor("#232530"),
+                    Shader.TileMode.CLAMP
+                )
             }
             canvas.drawCircle(avatarCenterX, avatarCenterY, avatarRadius, fallbackBgPaint)
             val initialsPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = accentColorInt
+                color = if (isLightTheme) bannerGradient.darkAccentColorInt else bannerGradient.brightAccentColorInt
                 textSize = 86f
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
@@ -243,10 +341,14 @@ object ProfileCardExporter {
         }
         canvas.restore()
 
-        // Cards Count Pill (right side aligned below banner)
+        // Cards Count Pill tinted with extracted Banner Gradient
         val countLabel = if (totalCards == 1) "1 Card" else "$totalCards Cards"
+        val midLuma = BannerGradientExtractor.relativeLuminance(
+            BannerGradientExtractor.blendArgb(bannerGradient.primaryColorInt, bannerGradient.secondaryColorInt, 0.5f)
+        )
+        val pillTextColor = if (midLuma > 0.36f) Color.parseColor("#0B0C10") else Color.parseColor("#FFFFFF")
         val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = pillText
+            color = pillTextColor
             textSize = 36f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
@@ -258,7 +360,14 @@ object ProfileCardExporter {
         val pillTop = avatarCenterY + avatarRadius + 44f
         val pillRect = RectF(pillLeft, pillTop, pillRight, pillTop + pillHeight)
 
-        val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pillBg }
+        val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                pillRect.left, pillRect.top, pillRect.right, pillRect.bottom,
+                bannerGradient.primaryColorInt,
+                bannerGradient.secondaryColorInt,
+                Shader.TileMode.CLAMP
+            )
+        }
         canvas.drawRoundRect(pillRect, pillHeight * 0.5f, pillHeight * 0.5f, pillPaint)
 
         val pillFm = pillTextPaint.fontMetrics
@@ -300,13 +409,13 @@ object ProfileCardExporter {
         // Subtle MY EXP brand watermark at card bottom
         val footerY = cardRect.bottom - 52f
         val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (isLightTheme) Color.parseColor("#18000000") else Color.parseColor("#24FFFFFF")
+            color = BannerGradientExtractor.withAlpha(bannerGradient.primaryColorInt, if (isLightTheme) 48 else 62)
             strokeWidth = 2f
         }
         canvas.drawLine(bannerRect.left, footerY - 54f, bannerRect.right, footerY - 54f, dividerPaint)
 
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = secondaryText
+            color = if (isLightTheme) bannerGradient.darkAccentColorInt else bannerGradient.brightAccentColorInt
             textSize = 28f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             letterSpacing = 0.14f

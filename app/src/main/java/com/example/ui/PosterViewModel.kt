@@ -7,12 +7,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.audio.CardSoundPlayer
+import com.example.data.BackupEnvelopeType
+import com.example.data.BackupImportMode
 import com.example.data.MediaNewsService
 import com.example.data.PosterRepository
 import com.example.data.PosterSearchService
 import com.example.data.ProfileCardExporter
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
+import com.example.model.BackupVaultDialogMode
 import com.example.model.CategoryCollection
 import com.example.model.DailyPackFrequency
 import com.example.model.MediaCategory
@@ -63,6 +66,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     private var searchJob: Job? = null
     private var variantsJob: Job? = null
     private var newsJob: Job? = null
+    private var pendingExportPassword: String = ""
     private var persistIndexJob: Job? = null
 
     init {
@@ -388,7 +392,9 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     !latest.isSearchOpen &&
                     !latest.isRegisterDialogOpen &&
                     !latest.isProfileCardOpen &&
+                    !latest.isWidgetStudioOpen &&
                     !latest.isNewsSheetOpen &&
+                    latest.backupVaultDialogMode == null &&
                     latest.editingBackCard == null &&
                     !latest.isFavoritesCenterFlipped &&
                     latest.favorites.size > 1
@@ -444,6 +450,67 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 watchingCenterIndex = nextCollection.watchingCenterIndex,
                 isFavoritesCenterFlipped = false,
                 isWatchingCenterFlipped = false,
+                editingBackCard = null
+            ).withRecomputedAddedIds()
+        }
+        if (didChange) {
+            playSectionChangeIfEnabled()
+            persistCurrentState()
+        }
+    }
+
+    /**
+     * Deep-links straight to [category] when a category pill is tapped from the Home Screen Widget,
+     * closing any open modal sheets and unpacking that category box if needed.
+     */
+    fun openCategoryFromWidget(category: MediaCategory) {
+        var didChange = false
+        _uiState.update { state ->
+            val wasPacked = category in state.packedCategories
+            val needsSwitch = state.activeCategory != category
+            val hadModalOpen = state.isSettingsOpen ||
+                state.isProfileCardOpen ||
+                state.isWidgetStudioOpen ||
+                state.isSearchOpen ||
+                state.isCategoryMenuOpen ||
+                state.isNewsSheetOpen ||
+                state.isRegisterDialogOpen ||
+                state.backupVaultDialogMode != null ||
+                state.editingBackCard != null
+            if (!needsSwitch && !wasPacked && !hadModalOpen) return@update state
+            didChange = needsSwitch || wasPacked
+
+            val syncedCategories = if (needsSwitch) {
+                state.categories.toMutableMap().apply {
+                    this[state.activeCategory] = CategoryCollection(
+                        favorites = state.favorites,
+                        watching = state.watching,
+                        favoritesCenterIndex = state.favoritesCenterIndex,
+                        watchingCenterIndex = state.watchingCenterIndex
+                    )
+                }
+            } else {
+                state.categories
+            }
+            val nextCollection = syncedCategories[category] ?: CategoryCollection()
+            state.copy(
+                activeCategory = category,
+                categories = syncedCategories,
+                favorites = if (needsSwitch) nextCollection.favorites else state.favorites,
+                watching = if (needsSwitch) nextCollection.watching else state.watching,
+                favoritesCenterIndex = if (needsSwitch) nextCollection.favoritesCenterIndex else state.favoritesCenterIndex,
+                watchingCenterIndex = if (needsSwitch) nextCollection.watchingCenterIndex else state.watchingCenterIndex,
+                packedCategories = state.packedCategories - category,
+                isFavoritesCenterFlipped = false,
+                isWatchingCenterFlipped = false,
+                isCategoryMenuOpen = false,
+                isSettingsOpen = false,
+                isProfileCardOpen = false,
+                isWidgetStudioOpen = false,
+                isSearchOpen = false,
+                isNewsSheetOpen = false,
+                isRegisterDialogOpen = false,
+                backupVaultDialogMode = null,
                 editingBackCard = null
             ).withRecomputedAddedIds()
         }
@@ -630,11 +697,19 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 safeWatchIndex.coerceAtMost(updatedWatching.lastIndex)
             }
 
-            val updatedFavs = current.favorites.filterNot {
-                it.sourceWatchingId == removedCard.id || it.id == removedCard.id
-            }
+            val removedFavoriteIds = current.favorites
+                .filter { it.sourceWatchingId == removedCard.id || it.id == removedCard.id }
+                .mapTo(mutableSetOf()) { it.id }
+            val updatedFavs = current.favorites.filterNot { it.id in removedFavoriteIds }
             val nextFavIdx = if (updatedFavs.isEmpty()) 0 else {
                 current.favoritesCenterIndex.coerceIn(0, updatedFavs.lastIndex)
+            }
+            val bannerWasDeleted = current.userProfile.bannerCardId != null &&
+                current.userProfile.bannerCardId in removedFavoriteIds
+            val updatedProfile = if (bannerWasDeleted) {
+                current.userProfile.copy(bannerCardId = null, bannerImagePath = null)
+            } else {
+                current.userProfile
             }
 
             current.withActiveCollectionUpdated(
@@ -644,7 +719,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 favorites = updatedFavs,
                 favoritesCenterIndex = nextFavIdx,
                 isFavoritesCenterFlipped = false
-            )
+            ).copy(userProfile = updatedProfile)
         }
         playShuffleIfEnabled()
         showToast(getLocalizedString(R.string.toast_card_removed, R.string.toast_card_removed_hi))
@@ -679,17 +754,25 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         val safeFavIndex = state.favoritesCenterIndex.coerceIn(0, state.favorites.lastIndex)
 
         _uiState.update { current ->
+            val removedCard = current.favorites.getOrNull(safeFavIndex)
             val updatedFavs = current.favorites.toMutableList().apply {
                 if (safeFavIndex in indices) removeAt(safeFavIndex)
             }
             val nextFavIdx = if (updatedFavs.isEmpty()) 0 else {
                 safeFavIndex.coerceIn(0, updatedFavs.lastIndex)
             }
+            val bannerWasDeleted = removedCard != null &&
+                current.userProfile.bannerCardId == removedCard.id
+            val updatedProfile = if (bannerWasDeleted) {
+                current.userProfile.copy(bannerCardId = null, bannerImagePath = null)
+            } else {
+                current.userProfile
+            }
             current.withActiveCollectionUpdated(
                 favorites = updatedFavs,
                 favoritesCenterIndex = nextFavIdx,
                 isFavoritesCenterFlipped = false
-            )
+            ).copy(userProfile = updatedProfile)
         }
         playShuffleIfEnabled()
         showToast(getLocalizedString(R.string.toast_card_removed, R.string.toast_card_removed_hi))
@@ -1066,9 +1149,26 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         val snapshot = _uiState.value
         if (snapshot.isSavingProfileCard) return
 
-        val resolvedBannerPath = snapshot.userProfile.bannerCardId?.let { id ->
-            snapshot.favoriteBannerOptions.firstOrNull { it.card.id == id }?.imagePath
-        } ?: snapshot.userProfile.bannerImagePath
+        val resolvedBannerOption = snapshot.userProfile.bannerCardId?.let { id ->
+            snapshot.favoriteBannerOptions.firstOrNull { it.card.id == id }
+        }
+        val resolvedBannerPath = resolvedBannerOption?.imagePath ?: snapshot.userProfile.bannerImagePath
+        val resolvedBannerIsSecret = resolvedBannerOption?.card?.sourceResultId == SecretCards.RAGHAV_CARD_ID
+        val syncedCategories = snapshot.categories.toMutableMap().apply {
+            this[snapshot.activeCategory] = CategoryCollection(
+                favorites = snapshot.favorites,
+                watching = snapshot.watching,
+                favoritesCenterIndex = snapshot.favoritesCenterIndex,
+                watchingCenterIndex = snapshot.watchingCenterIndex
+            )
+        }
+        val dominantCat = com.example.widget.TasteAuraCalculator.calculate(
+            categories = syncedCategories,
+            userProfile = snapshot.userProfile,
+            language = snapshot.settings.language,
+            auraStyle = snapshot.settings.widgetAuraStyle,
+            benchmark = snapshot.widgetBenchmark
+        ).dominantCategory
 
         _uiState.update { it.copy(isSavingProfileCard = true) }
         persistCurrentState()
@@ -1080,7 +1180,9 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 bannerPath = resolvedBannerPath,
                 totalCards = snapshot.totalSavedCardsCount,
                 isLightTheme = isLightTheme,
-                accentColorInt = accentColorInt
+                accentColorInt = accentColorInt,
+                isSecretBanner = resolvedBannerIsSecret,
+                dominantCategory = dominantCat
             )
             _uiState.update { it.copy(isSavingProfileCard = false) }
             if (result != null) {
@@ -1752,8 +1854,77 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun exportCardsBackup(destinationUri: Uri) {
+    fun openExportVaultDialog() {
+        pendingExportPassword = ""
+        _uiState.update {
+            it.copy(
+                backupVaultDialogMode = BackupVaultDialogMode.EXPORT,
+                backupWrongPassword = false,
+                isProcessingBackup = false
+            )
+        }
+    }
+
+    fun prepareExportVaultAndLaunch(password: String, onLaunchPicker: () -> Unit) {
+        pendingExportPassword = password.trim()
+        _uiState.update { it.copy(isProcessingBackup = true) }
+        onLaunchPicker()
+    }
+
+    fun cancelBackupPickerLaunch() {
+        pendingExportPassword = ""
+        _uiState.update { it.copy(isProcessingBackup = false) }
+    }
+
+    fun setBackupImportMode(mode: BackupImportMode) {
+        _uiState.update { it.copy(backupImportMode = mode) }
+    }
+
+    fun clearBackupWrongPassword() {
+        _uiState.update { state ->
+            if (state.backupWrongPassword) state.copy(backupWrongPassword = false) else state
+        }
+    }
+
+    fun dismissBackupVaultDialog() {
+        pendingExportPassword = ""
+        _uiState.update {
+            it.copy(
+                backupVaultDialogMode = null,
+                pendingImportUriString = null,
+                pendingImportSizeBytes = 0L,
+                backupWrongPassword = false,
+                isProcessingBackup = false
+            )
+        }
+    }
+
+    fun onBackupFileSelectedForImport(sourceUri: Uri) {
         viewModelScope.launch {
+            _uiState.update { it.copy(isProcessingBackup = true) }
+            val inspection = repository.inspectBackupFile(sourceUri)
+            if (inspection.envelopeType == BackupEnvelopeType.INVALID) {
+                _uiState.update { it.copy(isProcessingBackup = false) }
+                showToast(getLocalizedString(R.string.toast_import_failed, R.string.toast_import_failed_hi))
+                return@launch
+            }
+            _uiState.update {
+                it.copy(
+                    backupVaultDialogMode = BackupVaultDialogMode.IMPORT,
+                    pendingImportUriString = sourceUri.toString(),
+                    pendingImportEnvelopeType = inspection.envelopeType,
+                    pendingImportSizeBytes = inspection.sizeBytes,
+                    backupImportMode = BackupImportMode.MERGE,
+                    backupWrongPassword = false,
+                    isProcessingBackup = false
+                )
+            }
+        }
+    }
+
+    fun exportCardsBackup(destinationUri: Uri, customPassword: String = pendingExportPassword) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isProcessingBackup = true) }
             val state = _uiState.value
             val count = repository.exportBackup(
                 destinationUri = destinationUri,
@@ -1761,8 +1932,19 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 watching = state.watching,
                 settings = state.settings,
                 activeCategory = state.activeCategory,
-                categories = buildSyncedCategories(state)
+                categories = buildSyncedCategories(state),
+                userProfile = state.userProfile,
+                customPassword = customPassword,
+                encryptVault = true
             )
+            pendingExportPassword = ""
+            _uiState.update {
+                it.copy(
+                    backupVaultDialogMode = null,
+                    isProcessingBackup = false,
+                    isSettingsOpen = if (count >= 0) false else it.isSettingsOpen
+                )
+            }
             if (count >= 0) {
                 showToast(
                     getLocalizedFormattedString(
@@ -1777,102 +1959,267 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun confirmImportBackupVault(password: String) {
+        val uriString = _uiState.value.pendingImportUriString ?: return
+        val mode = _uiState.value.backupImportMode
+        importCardsBackupInternal(
+            sourceUri = Uri.parse(uriString),
+            password = password,
+            mode = mode,
+            fromDialog = true
+        )
+    }
+
     fun importCardsBackup(sourceUri: Uri) {
+        importCardsBackupInternal(
+            sourceUri = sourceUri,
+            password = "",
+            mode = BackupImportMode.REPLACE,
+            fromDialog = false
+        )
+    }
+
+    private fun importCardsBackupInternal(
+        sourceUri: Uri,
+        password: String,
+        mode: BackupImportMode,
+        fromDialog: Boolean
+    ) {
         viewModelScope.launch {
-            val imported = repository.importBackup(sourceUri)
-            if (imported == null) {
-                showToast(getLocalizedString(R.string.toast_import_failed, R.string.toast_import_failed_hi))
-                return@launch
-            }
-            var totalImported = 0
-            _uiState.update { state ->
-                val importedCategories = imported.categories
-                if (importedCategories != null) {
-                    totalImported = importedCategories.values.sumOf {
-                        it.favorites.count { c -> !c.isPlaceholder } + it.watching.size
+            _uiState.update { it.copy(isProcessingBackup = true, backupWrongPassword = false) }
+            when (val outcome = repository.importBackupWithOutcome(sourceUri, password)) {
+                is PosterRepository.BackupImportOutcome.WrongPassword -> {
+                    _uiState.update {
+                        it.copy(
+                            isProcessingBackup = false,
+                            backupWrongPassword = true
+                        )
                     }
-                    val packedAfterImport = MediaCategory.entries.filterTo(LinkedHashSet()) { cat ->
-                        collectionHasAnyCards(importedCategories[cat] ?: CategoryCollection())
+                    if (!fromDialog) {
+                        showToast(
+                            getLocalizedString(
+                                R.string.toast_import_wrong_password,
+                                R.string.toast_import_wrong_password_hi
+                            )
+                        )
                     }
-                    val nextActiveCategory = if (
-                        state.activeCategory in packedAfterImport || packedAfterImport.isEmpty()
-                    ) {
-                        state.activeCategory
-                    } else {
-                        packedAfterImport.first()
+                }
+
+                is PosterRepository.BackupImportOutcome.InvalidFile -> {
+                    _uiState.update {
+                        it.copy(
+                            backupVaultDialogMode = null,
+                            pendingImportUriString = null,
+                            pendingImportSizeBytes = 0L,
+                            backupWrongPassword = false,
+                            isProcessingBackup = false
+                        )
                     }
-                    val activeCol = importedCategories[nextActiveCategory] ?: CategoryCollection()
-                    val existingBannerId = state.userProfile.bannerCardId
-                    val hasBannerInImport = existingBannerId != null &&
-                        importedCategories.values.any { col ->
-                            col.favorites.any { it.id == existingBannerId }
-                        }
-                    val cleanedProfile = if (existingBannerId != null && !hasBannerInImport) {
-                        state.userProfile.copy(bannerCardId = null)
-                    } else {
-                        state.userProfile
-                    }
-                    state.copy(
-                        activeCategory = nextActiveCategory,
-                        categories = importedCategories,
-                        favorites = activeCol.favorites,
-                        watching = activeCol.watching,
-                        favoritesCenterIndex = 0,
-                        watchingCenterIndex = 0,
-                        isFavoritesCenterFlipped = false,
-                        isWatchingCenterFlipped = false,
-                        packedCategories = packedAfterImport,
-                        packReason = PackReason.IMPORTED,
-                        userProfile = cleanedProfile,
-                        editingBackCard = null,
-                        isSettingsOpen = false
-                    ).withRecomputedAddedIds()
-                } else {
-                    totalImported = imported.favorites.size + imported.watching.size
-                    val updated = state.withActiveCollectionUpdated(
-                        favorites = imported.favorites,
-                        watching = imported.watching,
-                        favoritesCenterIndex = 0,
-                        watchingCenterIndex = 0,
-                        isFavoritesCenterFlipped = false,
-                        isWatchingCenterFlipped = false
-                    )
-                    val shouldPackCurrent = imported.favorites.any { !it.isPlaceholder } ||
-                        imported.watching.isNotEmpty()
-                    val existingBannerId = state.userProfile.bannerCardId
-                    val hasBannerAfterImport = existingBannerId != null &&
-                        updated.categories.values.any { col ->
-                            col.favorites.any { it.id == existingBannerId }
-                        }
-                    val cleanedProfile = if (existingBannerId != null && !hasBannerAfterImport) {
-                        state.userProfile.copy(bannerCardId = null)
-                    } else {
-                        state.userProfile
-                    }
-                    updated.copy(
-                        packedCategories = if (shouldPackCurrent) {
-                            state.packedCategories + state.activeCategory
+                    showToast(getLocalizedString(R.string.toast_import_failed, R.string.toast_import_failed_hi))
+                }
+
+                is PosterRepository.BackupImportOutcome.Success -> {
+                    val imported = outcome.backup
+                    var totalRestoredOrAdded = 0
+                    var newlyAddedInMerge = 0
+                    _uiState.update { state ->
+                        val currentSynced = buildSyncedCategories(state)
+                        val incomingCategories = imported.categories ?: mapOf(
+                            state.activeCategory to CategoryCollection(
+                                favorites = imported.favorites,
+                                watching = imported.watching
+                            )
+                        )
+
+                        val nextCategories: Map<MediaCategory, CategoryCollection>
+                        val packedAfterImport: Set<MediaCategory>
+                        if (mode == BackupImportMode.MERGE) {
+                            val mergedMap = linkedMapOf<MediaCategory, CategoryCollection>()
+                            MediaCategory.entries.forEach { cat ->
+                                val existingCol = currentSynced[cat] ?: CategoryCollection()
+                                val incomingCol = incomingCategories[cat] ?: CategoryCollection()
+                                val existingFavsReal = existingCol.favorites.filter { !it.isPlaceholder }
+                                val existingWatchReal = existingCol.watching.filter { isRealCardForBackupMerge(it) }
+                                val addedFavs = filterNonDuplicateCards(existingFavsReal, incomingCol.favorites)
+                                val addedWatch = filterNonDuplicateCards(
+                                    existingWatchReal + existingFavsReal,
+                                    incomingCol.watching.filter { isRealCardForBackupMerge(it) }
+                                )
+                                newlyAddedInMerge += addedFavs.size + addedWatch.size
+                                val combinedFavs = existingFavsReal + addedFavs
+                                val combinedWatch = existingCol.watching + addedWatch
+                                mergedMap[cat] = CategoryCollection(
+                                    favorites = combinedFavs,
+                                    watching = combinedWatch,
+                                    favoritesCenterIndex = existingCol.favoritesCenterIndex.coerceIn(
+                                        0,
+                                        (combinedFavs.size - 1).coerceAtLeast(0)
+                                    ),
+                                    watchingCenterIndex = existingCol.watchingCenterIndex.coerceIn(
+                                        0,
+                                        (combinedWatch.size - 1).coerceAtLeast(0)
+                                    )
+                                )
+                            }
+                            nextCategories = mergedMap
+                            packedAfterImport = MediaCategory.entries.filterTo(LinkedHashSet()) { cat ->
+                                val incomingCol = incomingCategories[cat] ?: CategoryCollection()
+                                collectionHasRealCards(incomingCol) || cat in state.packedCategories
+                            }
+                            totalRestoredOrAdded = newlyAddedInMerge
                         } else {
-                            state.packedCategories
-                        },
-                        packReason = if (shouldPackCurrent) PackReason.IMPORTED else state.packReason,
-                        userProfile = cleanedProfile,
-                        editingBackCard = null,
-                        isSettingsOpen = false
-                    )
+                            nextCategories = MediaCategory.entries.associateWith { cat ->
+                                incomingCategories[cat] ?: CategoryCollection()
+                            }
+                            totalRestoredOrAdded = nextCategories.values.sumOf { col ->
+                                col.favorites.count { !it.isPlaceholder } +
+                                    col.watching.count { isRealCardForBackupMerge(it) }
+                            }
+                            packedAfterImport = MediaCategory.entries.filterTo(LinkedHashSet()) { cat ->
+                                collectionHasRealCards(nextCategories[cat] ?: CategoryCollection())
+                            }
+                        }
+
+                        val nextActiveCategory = if (
+                            state.activeCategory in packedAfterImport || packedAfterImport.isEmpty()
+                        ) {
+                            state.activeCategory
+                        } else {
+                            packedAfterImport.first()
+                        }
+                        val activeCol = nextCategories[nextActiveCategory] ?: CategoryCollection()
+                        val mergedProfile = reconcileRestoredProfile(
+                            current = state.userProfile,
+                            imported = imported.userProfile,
+                            allCategories = nextCategories,
+                            mode = mode
+                        )
+                        val nextSettings = if (mode == BackupImportMode.REPLACE && imported.settings != null) {
+                            imported.settings
+                        } else {
+                            state.settings
+                        }
+
+                        state.copy(
+                            activeCategory = nextActiveCategory,
+                            categories = nextCategories,
+                            favorites = activeCol.favorites,
+                            watching = activeCol.watching,
+                            favoritesCenterIndex = activeCol.favoritesCenterIndex,
+                            watchingCenterIndex = activeCol.watchingCenterIndex,
+                            isFavoritesCenterFlipped = false,
+                            isWatchingCenterFlipped = false,
+                            packedCategories = packedAfterImport,
+                            packReason = if (packedAfterImport.isNotEmpty()) PackReason.IMPORTED else state.packReason,
+                            userProfile = mergedProfile,
+                            settings = nextSettings,
+                            editingBackCard = null,
+                            isSettingsOpen = false,
+                            backupVaultDialogMode = null,
+                            pendingImportUriString = null,
+                            pendingImportSizeBytes = 0L,
+                            backupWrongPassword = false,
+                            isProcessingBackup = false
+                        ).withRecomputedAddedIds()
+                    }
+                    playShuffleIfEnabled()
+                    persistCurrentState()
+                    pruneUnusedFiles()
+                    com.example.widget.MyExpWidgetProvider.requestUpdate(getApplication())
+
+                    if (mode == BackupImportMode.MERGE && totalRestoredOrAdded == 0) {
+                        showToast(
+                            getLocalizedString(
+                                R.string.toast_import_merged_zero,
+                                R.string.toast_import_merged_zero_hi
+                            )
+                        )
+                    } else {
+                        showToast(
+                            getLocalizedFormattedString(
+                                R.string.toast_import_success,
+                                R.string.toast_import_success_hi,
+                                totalRestoredOrAdded
+                            )
+                        )
+                    }
                 }
             }
-            playShuffleIfEnabled()
-            persistCurrentState()
-            pruneUnusedFiles()
-            showToast(
-                getLocalizedFormattedString(
-                    R.string.toast_import_success,
-                    R.string.toast_import_success_hi,
-                    totalImported
-                )
+        }
+    }
+
+    private fun isRealCardForBackupMerge(card: PosterCard): Boolean {
+        return !card.isPlaceholder && (
+            !card.frontPath.isNullOrBlank() ||
+                !card.backPath.isNullOrBlank() ||
+                card.title.isNotBlank() ||
+                !card.sourceResultId.isNullOrBlank()
+            )
+    }
+
+    private fun filterNonDuplicateCards(
+        existingCards: List<PosterCard>,
+        incomingCards: List<PosterCard>
+    ): List<PosterCard> {
+        val seenIds = existingCards.mapTo(HashSet()) { it.id }
+        val seenResultIds = existingCards.mapNotNullTo(HashSet()) { it.sourceResultId?.takeIf(String::isNotBlank) }
+        val seenTitleYears = existingCards.mapNotNullTo(HashSet()) { card ->
+            val norm = normalizeDuplicateTitle(card.title)
+            if (norm.isBlank()) null else "$norm|${card.releaseYear.trim()}"
+        }
+        val accepted = ArrayList<PosterCard>()
+        incomingCards.forEach { candidate ->
+            if (!isRealCardForBackupMerge(candidate)) return@forEach
+            val resId = candidate.sourceResultId?.takeIf(String::isNotBlank)
+            val normTitle = normalizeDuplicateTitle(candidate.title)
+            val titleKey = if (normTitle.isBlank()) null else "$normTitle|${candidate.releaseYear.trim()}"
+            val isDuplicate = candidate.id in seenIds ||
+                (resId != null && resId in seenResultIds) ||
+                (titleKey != null && titleKey in seenTitleYears)
+            if (!isDuplicate) {
+                seenIds.add(candidate.id)
+                if (resId != null) seenResultIds.add(resId)
+                if (titleKey != null) seenTitleYears.add(titleKey)
+                accepted.add(candidate)
+            }
+        }
+        return accepted
+    }
+
+    private fun reconcileRestoredProfile(
+        current: UserProfile,
+        imported: UserProfile?,
+        allCategories: Map<MediaCategory, CategoryCollection>,
+        mode: BackupImportMode
+    ): UserProfile {
+        val base = when {
+            imported == null -> current
+            mode == BackupImportMode.REPLACE -> imported
+            else -> UserProfile(
+                firstName = current.firstName.ifBlank { imported.firstName },
+                lastName = current.lastName.ifBlank { imported.lastName },
+                avatarPath = current.avatarPath?.takeIf { java.io.File(it).exists() }
+                    ?: imported.avatarPath?.takeIf { java.io.File(it).exists() },
+                bannerCardId = current.bannerCardId ?: imported.bannerCardId,
+                bannerImagePath = current.bannerImagePath?.takeIf { java.io.File(it).exists() }
+                    ?: imported.bannerImagePath?.takeIf { java.io.File(it).exists() },
+                isRegistered = current.isRegistered || imported.isRegistered,
+                hasPromptedRegister = current.hasPromptedRegister || imported.hasPromptedRegister
             )
         }
+        val matchedBannerCard = base.bannerCardId?.let { id ->
+            allCategories.values.asSequence()
+                .flatMap { it.favorites.asSequence() }
+                .firstOrNull { !it.isPlaceholder && it.id == id }
+        }
+        val repairedBannerPath = matchedBannerCard?.let { it.frontPath ?: it.backPath }
+            ?: base.bannerImagePath?.takeIf { java.io.File(it).exists() }
+        val repairedBannerId = if (matchedBannerCard != null) base.bannerCardId else null
+        return base.copy(
+            avatarPath = base.avatarPath?.takeIf { java.io.File(it).exists() },
+            bannerCardId = repairedBannerId,
+            bannerImagePath = repairedBannerPath
+        )
     }
 
     private fun PosterBoxUiState.collectionFor(category: MediaCategory): CategoryCollection {

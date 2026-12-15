@@ -803,11 +803,27 @@ private fun BackupRestoreSection(
             .background(sectionTheme.surfaceElevated)
             .padding(16.dp)
     ) {
-        Text(
-            text = stringResource(R.string.settings_backup_title),
-            style = MaterialTheme.typography.bodyMedium,
-            color = sectionTheme.primaryText
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.settings_backup_title),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                color = sectionTheme.primaryText
+            )
+            Text(
+                text = stringResource(R.string.settings_backup_badge),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = sectionTheme.accentTint,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(sectionTheme.accentTint.copy(alpha = 0.14f))
+                    .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.35f), CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            )
+        }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = stringResource(

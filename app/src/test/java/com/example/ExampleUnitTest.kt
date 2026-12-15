@@ -429,4 +429,121 @@ class ExampleUnitTest {
         assertTrue(richHi.topPercentLabel.contains("Top"))
         assertTrue(richHi.globalComparisonLine.contains("internet", ignoreCase = true))
     }
+
+    @Test
+    fun backupCryptoEngine_encryptsWithAppKeyAndCustomPasswordAndRejectsTampering() {
+        val samplePayload = """{"format":"my_exp_backup","schemaVersion":3,"totalCardsCount":4}"""
+            .toByteArray(Charsets.UTF_8)
+
+        // 1. Auto app-key AES-256-GCM round-trip
+        val appEncrypted = com.example.data.BackupCryptoEngine.encrypt(samplePayload)
+        assertEquals(
+            com.example.data.BackupEnvelopeType.ENCRYPTED_APP_KEY,
+            com.example.data.BackupCryptoEngine.inspectEnvelope(appEncrypted)
+        )
+        val appDecrypted = com.example.data.BackupCryptoEngine.decrypt(appEncrypted)
+        assertTrue(appDecrypted is com.example.data.BackupDecryptResult.Success)
+        assertTrue(
+            (appDecrypted as com.example.data.BackupDecryptResult.Success)
+                .plainZipBytes
+                .contentEquals(samplePayload)
+        )
+
+        // 2. Custom passphrase AES-256-GCM round-trip + wrong-password detection
+        val passEncrypted = com.example.data.BackupCryptoEngine.encrypt(samplePayload, "RaghavVault@2026")
+        assertEquals(
+            com.example.data.BackupEnvelopeType.ENCRYPTED_PASSWORD,
+            com.example.data.BackupCryptoEngine.inspectEnvelope(passEncrypted)
+        )
+        assertTrue(
+            com.example.data.BackupCryptoEngine.decrypt(passEncrypted, "")
+                is com.example.data.BackupDecryptResult.WrongPassword
+        )
+        assertTrue(
+            com.example.data.BackupCryptoEngine.decrypt(passEncrypted, "wrong_pass")
+                is com.example.data.BackupDecryptResult.WrongPassword
+        )
+        val passSuccess = com.example.data.BackupCryptoEngine.decrypt(passEncrypted, "RaghavVault@2026")
+        assertTrue(passSuccess is com.example.data.BackupDecryptResult.Success)
+        assertTrue(
+            (passSuccess as com.example.data.BackupDecryptResult.Success)
+                .plainZipBytes
+                .contentEquals(samplePayload)
+        )
+
+        // 3. Ciphertext bit-flip or header flag tampering is rejected by GCM authentication tag / AAD
+        val tamperedCipher = passEncrypted.copyOf()
+        tamperedCipher[tamperedCipher.lastIndex] = (tamperedCipher[tamperedCipher.lastIndex].toInt() xor 0xFF).toByte()
+        assertFalse(
+            com.example.data.BackupCryptoEngine.decrypt(tamperedCipher, "RaghavVault@2026")
+                is com.example.data.BackupDecryptResult.Success
+        )
+
+        val tamperedHeader = passEncrypted.copyOf()
+        tamperedHeader[12] = 0x00 // Attempt to downgrade custom-password flag to app-key flag
+        assertTrue(
+            com.example.data.BackupCryptoEngine.decrypt(tamperedHeader)
+                is com.example.data.BackupDecryptResult.InvalidOrCorrupted
+        )
+
+        // 4. Legacy PK ZIP header detection passes bytes through unchanged
+        val legacyZipStub = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x14, 0x00)
+        assertEquals(
+            com.example.data.BackupEnvelopeType.LEGACY_ZIP,
+            com.example.data.BackupCryptoEngine.inspectEnvelope(legacyZipStub)
+        )
+        val legacyOut = com.example.data.BackupCryptoEngine.decrypt(legacyZipStub)
+        assertTrue(legacyOut is com.example.data.BackupDecryptResult.Success)
+        assertEquals(
+            com.example.data.BackupEnvelopeType.LEGACY_ZIP,
+            (legacyOut as com.example.data.BackupDecryptResult.Success).envelopeType
+        )
+
+        // 5. SHA-256 digest consistency
+        val digestA = com.example.data.BackupCryptoEngine.sha256Hex(samplePayload)
+        val digestB = com.example.data.BackupCryptoEngine.sha256Hex(samplePayload)
+        assertEquals(64, digestA.length)
+        assertEquals(digestA, digestB)
+    }
+
+    @Test
+    fun bannerGradientExtractor_extractsMultiStopPaletteAndMaintainsContrast() {
+        // 1. Vibrant dual-tone banner (warm crimson-orange + deep cyan-blue accents)
+        val dualPixels = IntArray(400) { idx ->
+            if (idx < 260) 0xFFE63946.toInt() else 0xFF1D84B5.toInt()
+        }
+        val dualPalette = com.example.ui.theme.BannerGradientExtractor.extractPaletteFromPixels(
+            pixels = dualPixels,
+            fallbackCategory = MediaCategory.ANIME,
+            isFromBanner = true
+        )
+        assertTrue(dualPalette.isFromBanner)
+        assertTrue(dualPalette.primaryColorInt != dualPalette.secondaryColorInt)
+        assertTrue(dualPalette.secondaryColorInt != dualPalette.tertiaryColorInt)
+        // darkAccent must be legible on white widget surface (WCAG ~4.5:1 -> relative luminance <= 0.185)
+        val darkLuma = com.example.ui.theme.BannerGradientExtractor.relativeLuminance(dualPalette.darkAccentColorInt)
+        assertTrue("Expected darkAccent luminance <= 0.185, got $darkLuma", darkLuma <= 0.185f)
+
+        // 2. Monochrome / noir banner safely blends with category aura
+        val monoPixels = IntArray(200) { 0xFF1A1A1A.toInt() }
+        val monoPalette = com.example.ui.theme.BannerGradientExtractor.extractPaletteFromPixels(
+            pixels = monoPixels,
+            fallbackCategory = MediaCategory.SERIES,
+            isFromBanner = true
+        )
+        assertTrue(monoPalette.isFromBanner)
+        assertTrue(monoPalette.primaryColorInt != monoPalette.tertiaryColorInt)
+
+        // 3. Empty pixel fallback uses category palette cleanly
+        val emptyPalette = com.example.ui.theme.BannerGradientExtractor.extractPaletteFromPixels(
+            pixels = IntArray(0),
+            fallbackCategory = MediaCategory.MUSIC,
+            isFromBanner = true
+        )
+        assertFalse(emptyPalette.isFromBanner)
+        assertEquals(
+            com.example.ui.theme.BannerGradientExtractor.fallbackPaletteForCategory(MediaCategory.MUSIC).primaryColorInt,
+            emptyPalette.primaryColorInt
+        )
+    }
 }

@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
             runCatching { com.example.model.MediaCategory.valueOf(widgetCategoryName) }
                 .getOrNull()
                 ?.let { category ->
-                    posterViewModel.selectCategory(category)
+                    posterViewModel.openCategoryFromWidget(category)
                 }
         }
         if (intent.action != Intent.ACTION_SEND) return

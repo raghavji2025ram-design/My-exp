@@ -71,6 +71,7 @@ import com.example.model.SecretCards
 import com.example.model.UserProfile
 import com.example.ui.theme.AnimatedOrange
 import com.example.ui.theme.AnimeSkyBlue
+import com.example.ui.theme.BannerGradientExtractor
 import com.example.ui.theme.CrispText
 import com.example.ui.theme.LightAnimatedTint
 import com.example.ui.theme.LightAnimeTint
@@ -89,8 +90,9 @@ import com.example.widget.WidgetAuraStyle
 import java.io.File
 
 private val WidgetStudioOuterShape = RoundedCornerShape(34.dp)
-private val WidgetPreviewCardShape = RoundedCornerShape(26.dp)
-private val WidgetBottomBarShape = RoundedCornerShape(18.dp)
+private val WidgetPreviewOuterShape = RoundedCornerShape(34.dp)
+private val WidgetPreviewSheetShape = RoundedCornerShape(26.dp)
+private val WidgetBlackCapsuleShape = RoundedCornerShape(100.dp)
 
 @Composable
 fun WidgetStudioModal(
@@ -369,217 +371,234 @@ private fun HomeWidgetLivePreviewCard(
     reducedMotion: Boolean,
     onSectionTap: (MediaCategory) -> Unit
 ) {
-    val sectionTheme = LocalSectionTheme.current
     val context = LocalContext.current
-    val dominantAccent = categoryWidgetAccentColor(
-        category = auraProfile.dominantCategory,
-        isLight = sectionTheme.isLight
+    val bannerGradient = BannerGradientExtractor.rememberBannerGradientPalette(
+        bannerPath = resolvedBannerPath,
+        isSecretBanner = resolvedBannerIsSecret,
+        fallbackCategory = auraProfile.dominantCategory
     )
+    val darkAccent = if (bannerGradient.isFromBanner) {
+        bannerGradient.darkAccentColor
+    } else {
+        categoryWidgetAccentColor(
+            category = auraProfile.dominantCategory,
+            isLight = true
+        )
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(WidgetPreviewCardShape)
-            .background(if (sectionTheme.isLight) Color(0xFFF6F8FC) else Color(0xFF13151D))
+            .clip(WidgetPreviewOuterShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        bannerGradient.tertiaryColor,
+                        bannerGradient.secondaryColor,
+                        bannerGradient.primaryColor
+                    )
+                )
+            )
             .border(
-                width = 1.2.dp,
-                color = if (sectionTheme.isLight) dominantAccent.copy(alpha = 0.25f) else CrispText.copy(alpha = 0.24f),
-                shape = WidgetPreviewCardShape
+                width = 1.dp,
+                color = Color.White.copy(alpha = 0.55f),
+                shape = WidgetPreviewOuterShape
             )
             .testTag("widget_studio_preview_card")
     ) {
-        // Optional Profile-Card-inspired banner backdrop with scrim
-        if (useBanner) {
-            if (resolvedBannerPath != null && !resolvedBannerIsSecret) {
-                val bannerReq = remember(resolvedBannerPath, context) {
-                    ImageRequest.Builder(context)
-                        .data(File(resolvedBannerPath))
-                        .crossfade(false)
-                        .build()
-                }
-                AsyncImage(
-                    model = bannerReq,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize()
-                )
-            } else {
-                RawGifMedia(
-                    resId = if (resolvedBannerIsSecret) R.raw.secret_raghav_card else R.raw.default_profile_banner,
-                    reducedMotion = reducedMotion,
-                    maxDecodeHeightPx = 360,
-                    backgroundColor = Color(0xFF0A0C12),
-                    modifier = Modifier.matchParentSize()
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            if (sectionTheme.isLight) {
-                                listOf(Color(0xE0F8FAFC), Color(0xF0EEF2F8))
-                            } else {
-                                listOf(Color(0xD80D0F16), Color(0xEC090A0F))
-                            }
+        // Luminous radial aura focal highlight matching Profile Card gradient
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            bannerGradient.primaryColor.copy(alpha = 0.88f),
+                            bannerGradient.secondaryColor.copy(alpha = 0.50f),
+                            Color.Transparent
                         )
                     )
-            )
-        }
+                )
+        )
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // Top Row: Circular PFP (top-left) + NAME & Top-% Pill (top-right)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                val avatarFile = userProfile.avatarPath?.let(::File)?.takeIf { it.exists() }
+        // Optional Profile Card Banner softly blended into the aura header shell
+        if (useBanner) {
+            Box(modifier = Modifier.matchParentSize()) {
+                if (resolvedBannerPath != null && !resolvedBannerIsSecret) {
+                    val bannerReq = remember(resolvedBannerPath, context) {
+                        ImageRequest.Builder(context)
+                            .data(File(resolvedBannerPath))
+                            .crossfade(false)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = bannerReq,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                        alpha = 0.52f
+                    )
+                } else {
+                    RawGifMedia(
+                        resId = if (resolvedBannerIsSecret) R.raw.secret_raghav_card else R.raw.default_profile_banner,
+                        reducedMotion = reducedMotion,
+                        maxDecodeHeightPx = 360,
+                        backgroundColor = Color.Transparent,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 Box(
                     modifier = Modifier
-                        .size(60.dp)
-                        .aspectRatio(1f)
-                        .clip(CircleShape)
-                        .background(dominantAccent)
-                        .padding(2.5.dp)
-                        .clip(CircleShape)
-                        .background(sectionTheme.panelBg)
-                        .padding(2.dp)
-                        .clip(CircleShape)
-                        .background(sectionTheme.surfaceElevated),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (avatarFile != null) {
-                        val avatarReq = remember(avatarFile.absolutePath, context) {
-                            ImageRequest.Builder(context)
-                                .data(avatarFile)
-                                .crossfade(false)
-                                .build()
-                        }
-                        AsyncImage(
-                            model = avatarReq,
-                            contentDescription = stringResource(R.string.cd_user_profile_avatar),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    bannerGradient.primaryColor.copy(alpha = 0.34f),
+                                    bannerGradient.secondaryColor.copy(alpha = 0.38f)
+                                )
+                            )
                         )
-                    } else if (userProfile.fullName.isNotBlank()) {
-                        Text(
-                            text = auraProfile.initials,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = dominantAccent
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = dominantAccent,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                }
+                )
+            }
+        }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+        // Overlapping Inner White Sheet (starting partway down so top aura frame shines through)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 10.dp, top = 56.dp, bottom = 10.dp)
+                .clip(WidgetPreviewSheetShape)
+                .background(Color.White)
+                .border(1.dp, Color(0x14000000), WidgetPreviewSheetShape)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Space beside overlapping circular avatar -> Name + Rank + Tier
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Spacer(modifier = Modifier.width(80.dp))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = auraProfile.displayName,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp
                             ),
-                            color = if (sectionTheme.isLight) LightInk else CrispText,
+                            color = Color(0xFF111318),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 6.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(
-                                    if (sectionTheme.isLight) dominantAccent.copy(alpha = 0.14f)
-                                    else CrispText.copy(alpha = 0.16f)
-                                )
-                                .border(
-                                    1.dp,
-                                    dominantAccent.copy(alpha = 0.45f),
-                                    CircleShape
-                                )
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = auraProfile.topPercentLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp
-                                ),
-                                color = if (sectionTheme.isLight) LightInk else CrispText,
-                                maxLines = 1
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${auraProfile.handle} • ${auraProfile.tierBadge}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp
-                            ),
-                            color = if (sectionTheme.isLight) Color(0xFF475063) else Color(0xFFD6E4EEF8),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (auraProfile.totalCards == 1) {
-                                stringResource(R.string.profile_cards_single)
-                            } else {
-                                stringResource(R.string.profile_cards_plural, auraProfile.totalCards)
-                            },
+                            text = "${auraProfile.topPercentLabel} • ${auraProfile.tierBadge}",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp
                             ),
-                            color = if (sectionTheme.isLight) Color(0xFF5F6677) else Color(0xFFB5C4D6),
-                            maxLines = 1
+                            color = darkAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-            }
 
-            // Middle: EXPERIENCE + Global Internet Comparison + High-Aura Line
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // Jet-Black Full-Width Capsule Bar with 5 Frosted Oval Section Pills
+                val breakdownMap = auraProfile.sections.associateBy { it.category }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(WidgetBlackCapsuleShape)
+                        .background(Color(0xFF090A0E))
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MediaCategory.entries.forEach { category ->
+                        val breakdown = breakdownMap[category]
+                        val labelColor = categoryWidgetAccentColor(category, isLight = false)
+                        val label = when (category) {
+                            MediaCategory.ANIME -> stringResource(R.string.widget_label_anime)
+                            MediaCategory.SERIES -> stringResource(R.string.widget_label_series)
+                            MediaCategory.MOVIE -> stringResource(R.string.widget_label_movie)
+                            MediaCategory.ANIMATED -> stringResource(R.string.widget_label_animated)
+                            MediaCategory.MUSIC -> stringResource(R.string.widget_label_music)
+                        }
+                        val total = breakdown?.totalCards ?: 0
+                        val favs = breakdown?.favoritesCount ?: 0
+                        val exp = breakdown?.experienceCount ?: 0
+                        val prog = breakdown?.progressCount ?: 0
+                        val sub = when {
+                            prog > 0 && category == MediaCategory.MUSIC -> "${favs}★ ${prog}p"
+                            prog > 0 -> "${favs}★ ${prog}ep"
+                            else -> "${favs}★ ${exp}e"
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 46.dp)
+                                .clip(WidgetBlackCapsuleShape)
+                                .background(Color(0xFF242731))
+                                .clickable { onSectionTap(category) }
+                                .padding(vertical = 4.dp, horizontal = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 8.sp
+                                ),
+                                color = labelColor,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = total.toString(),
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.sp
+                                ),
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = sub,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 7.5.sp
+                                ),
+                                color = Color(0xFFB4BED0),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Bottom Editorial Bio Caption: Aura Quote + Internet Rank Line
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "EXPERIENCE",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.7.sp,
-                            fontSize = 12.5.sp
+                        text = auraProfile.auraHeadline,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp
                         ),
-                        color = if (sectionTheme.isLight) LightInk else CrispText
+                        color = Color(0xFF525866),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = auraProfile.globalComparisonLine,
@@ -587,99 +606,61 @@ private fun HomeWidgetLivePreviewCard(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp
                         ),
-                        color = dominantAccent,
+                        color = Color(0xFF151822),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 8.dp)
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-
-                Text(
-                    text = auraProfile.auraHeadline,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 11.sp
-                    ),
-                    color = if (sectionTheme.isLight) Color(0xFF333B4B) else Color(0xFFEAF1FA),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
+        }
 
-            // Bottom Full-Width Contrasting Strip with ALL 5 Sections (Reference Layout)
-            val stripBg = if (sectionTheme.isLight) Color(0xFF15171E) else Color(0xF5FFFFFF)
-            val stripCountInk = if (sectionTheme.isLight) CrispText else LightInk
-            val stripSubInk = if (sectionTheme.isLight) Color(0xFFB6C0D0) else Color(0xFF525866)
-            val breakdownMap = auraProfile.sections.associateBy { it.category }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(WidgetBottomBarShape)
-                    .background(stripBg)
-                    .padding(horizontal = 6.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                MediaCategory.entries.forEach { category ->
-                    val breakdown = breakdownMap[category]
-                    val labelColor = categoryWidgetAccentColor(category, isLight = !sectionTheme.isLight)
-                    val label = when (category) {
-                        MediaCategory.ANIME -> stringResource(R.string.widget_label_anime)
-                        MediaCategory.SERIES -> stringResource(R.string.widget_label_series)
-                        MediaCategory.MOVIE -> stringResource(R.string.widget_label_movie)
-                        MediaCategory.ANIMATED -> stringResource(R.string.widget_label_animated)
-                        MediaCategory.MUSIC -> stringResource(R.string.widget_label_music)
-                    }
-                    val total = breakdown?.totalCards ?: 0
-                    val favs = breakdown?.favoritesCount ?: 0
-                    val exp = breakdown?.experienceCount ?: 0
-                    val prog = breakdown?.progressCount ?: 0
-                    val sub = when {
-                        prog > 0 && category == MediaCategory.MUSIC -> "${favs}★ ${prog}p"
-                        prog > 0 -> "${favs}★ ${prog}ep"
-                        else -> "${favs}★ ${exp}e"
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onSectionTap(category) }
-                            .padding(vertical = 4.dp, horizontal = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 9.sp
-                            ),
-                            color = labelColor,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = total.toString(),
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 14.sp
-                            ),
-                            color = stripCountInk,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = sub,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 8.5.sp
-                            ),
-                            color = stripSubInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+        // Overlapping Circular Profile Picture straddling top-left edge of inner white sheet
+        val avatarFile = userProfile.avatarPath?.let(::File)?.takeIf { it.exists() }
+        Box(
+            modifier = Modifier
+                .padding(start = 20.dp, top = 22.dp)
+                .size(72.dp)
+                .aspectRatio(1f)
+                .clip(CircleShape)
+                .background(Color.White)
+                .border(
+                    width = 1.6.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(bannerGradient.primaryColor, bannerGradient.secondaryColor)
+                    ),
+                    shape = CircleShape
+                )
+                .padding(3.5.dp)
+                .clip(CircleShape)
+                .background(bannerGradient.tertiaryColor.copy(alpha = 0.28f)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (avatarFile != null) {
+                val avatarReq = remember(avatarFile.absolutePath, context) {
+                    ImageRequest.Builder(context)
+                        .data(avatarFile)
+                        .crossfade(false)
+                        .build()
                 }
+                AsyncImage(
+                    model = avatarReq,
+                    contentDescription = stringResource(R.string.cd_user_profile_avatar),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (userProfile.fullName.isNotBlank()) {
+                Text(
+                    text = auraProfile.initials,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = darkAccent
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Person,
+                    contentDescription = null,
+                    tint = darkAccent,
+                    modifier = Modifier.size(30.dp)
+                )
             }
         }
     }

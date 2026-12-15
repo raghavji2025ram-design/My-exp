@@ -94,6 +94,8 @@ import com.example.model.FavoriteBannerOption
 import com.example.model.MediaCategory
 import com.example.model.SecretCards
 import com.example.model.UserProfile
+import com.example.ui.theme.BannerGradientExtractor
+import com.example.ui.theme.BannerGradientPalette
 import com.example.ui.theme.CrispText
 import com.example.ui.theme.GlassPanel
 import com.example.ui.theme.LocalSectionTheme
@@ -121,6 +123,7 @@ fun ProfileCardModal(
     onEditProfile: () -> Unit,
     onSwipeSaveAndShare: () -> Unit,
     auraSummaryPill: String? = null,
+    dominantCategory: MediaCategory = MediaCategory.ANIME,
     onOpenWidgetStudio: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -146,6 +149,32 @@ fun ProfileCardModal(
         }
         val candidate = fromFavorites ?: userProfile.bannerImagePath
         candidate?.takeIf { File(it).exists() }
+    }
+    val bannerGradient = BannerGradientExtractor.rememberBannerGradientPalette(
+        bannerPath = resolvedBannerPath,
+        isSecretBanner = resolvedBannerIsSecret,
+        fallbackCategory = dominantCategory
+    )
+    val cardGradientBrush = remember(bannerGradient, sectionTheme.panelBg, sectionTheme.isLight) {
+        val topAlpha = if (sectionTheme.isLight) 0.24f else 0.30f
+        val midAlpha = if (sectionTheme.isLight) 0.14f else 0.16f
+        val tailAlpha = if (sectionTheme.isLight) 0.06f else 0.08f
+        Brush.verticalGradient(
+            0.0f to bannerGradient.primaryColor.copy(alpha = topAlpha),
+            0.38f to bannerGradient.secondaryColor.copy(alpha = midAlpha),
+            0.78f to bannerGradient.tertiaryColor.copy(alpha = tailAlpha),
+            1.0f to sectionTheme.panelBg
+        )
+    }
+    val cardBorderBrush = remember(bannerGradient, sectionTheme.isLight) {
+        val borderAlpha = if (sectionTheme.isLight) 0.58f else 0.72f
+        Brush.linearGradient(
+            colors = listOf(
+                bannerGradient.primaryColor.copy(alpha = borderAlpha),
+                bannerGradient.secondaryColor.copy(alpha = borderAlpha * 0.85f),
+                bannerGradient.tertiaryColor.copy(alpha = borderAlpha * 0.72f)
+            )
+        )
     }
 
     Box(
@@ -192,7 +221,8 @@ fun ProfileCardModal(
                     .fillMaxWidth()
                     .clip(ProfileCardOuterShape)
                     .background(sectionTheme.panelBg)
-                    .border(1.2.dp, sectionTheme.subtleBorder, ProfileCardOuterShape)
+                    .background(cardGradientBrush)
+                    .border(1.4.dp, cardBorderBrush, ProfileCardOuterShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -206,6 +236,7 @@ fun ProfileCardModal(
                         options = favoriteBannerOptions,
                         selectedCardId = userProfile.bannerCardId,
                         hasActiveBanner = resolvedBannerPath != null,
+                        bannerGradient = bannerGradient,
                         isHinglish = isHinglish,
                         reducedMotion = reducedMotion,
                         onSelectOption = { option ->
@@ -224,6 +255,7 @@ fun ProfileCardModal(
                         userProfile = userProfile,
                         resolvedBannerPath = resolvedBannerPath,
                         resolvedBannerIsSecret = resolvedBannerIsSecret,
+                        bannerGradient = bannerGradient,
                         totalCardsCount = totalCardsCount,
                         isSavingCard = isSavingCard,
                         isHinglish = isHinglish,
@@ -247,6 +279,7 @@ private fun ProfileCardMainContent(
     userProfile: UserProfile,
     resolvedBannerPath: String?,
     resolvedBannerIsSecret: Boolean,
+    bannerGradient: BannerGradientPalette,
     totalCardsCount: Int,
     isSavingCard: Boolean,
     isHinglish: Boolean,
@@ -262,6 +295,17 @@ private fun ProfileCardMainContent(
     val context = LocalContext.current
     val bannerHeight = 148.dp
     val avatarSize = 88.dp
+    val bannerAccent = if (sectionTheme.isLight) bannerGradient.darkAccentColor else bannerGradient.brightAccentColor
+    val avatarRingBrush = remember(bannerGradient) {
+        Brush.sweepGradient(
+            colors = listOf(
+                bannerGradient.primaryColor,
+                bannerGradient.secondaryColor,
+                bannerGradient.tertiaryColor,
+                bannerGradient.primaryColor
+            )
+        )
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth()
@@ -276,7 +320,16 @@ private fun ProfileCardMainContent(
                     .height(bannerHeight)
                     .clip(ProfileBannerShape)
                     .background(ObsidianBackground)
-                    .border(1.dp, sectionTheme.subtleBorder, ProfileBannerShape)
+                    .border(
+                        width = 1.2.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                bannerGradient.primaryColor.copy(alpha = 0.72f),
+                                bannerGradient.secondaryColor.copy(alpha = 0.52f)
+                            )
+                        ),
+                        shape = ProfileBannerShape
+                    )
                     .clickable(onClick = onBannerClick)
                     .testTag("profile_card_banner"),
                 contentAlignment = Alignment.Center
@@ -426,10 +479,10 @@ private fun ProfileCardMainContent(
                     .aspectRatio(1f)
                     .clip(CircleShape)
                     .background(sectionTheme.panelBg)
+                    .border(2.2.dp, avatarRingBrush, CircleShape)
                     .padding(4.dp)
                     .clip(CircleShape)
                     .background(sectionTheme.surfaceElevated)
-                    .border(1.2.dp, sectionTheme.accentTint.copy(alpha = 0.48f), CircleShape)
                     .testTag("profile_card_avatar"),
                 contentAlignment = Alignment.Center
             ) {
@@ -504,8 +557,20 @@ private fun ProfileCardMainContent(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val countPillBg = if (sectionTheme.isLight) sectionTheme.primaryText else sectionTheme.accentFill
-                val countPillText = if (sectionTheme.isLight) sectionTheme.panelBg else sectionTheme.onAccentFill
+                val countPillBrush = remember(bannerGradient) {
+                    Brush.linearGradient(
+                        colors = listOf(bannerGradient.primaryColor, bannerGradient.secondaryColor)
+                    )
+                }
+                val blendedMidLuma = remember(bannerGradient) {
+                    val mid = BannerGradientExtractor.blendArgb(
+                        bannerGradient.primaryColorInt,
+                        bannerGradient.secondaryColorInt,
+                        0.5f
+                    )
+                    BannerGradientExtractor.relativeLuminance(mid)
+                }
+                val countPillText = if (blendedMidLuma > 0.36f) ObsidianBackground else CrispText
                 val cardsCountLabel = if (totalCardsCount == 1) {
                     stringResource(R.string.profile_cards_single)
                 } else {
@@ -515,7 +580,7 @@ private fun ProfileCardMainContent(
                     modifier = Modifier
                         .height(38.dp)
                         .clip(CircleShape)
-                        .background(countPillBg)
+                        .background(countPillBrush)
                         .padding(horizontal = 15.dp)
                         .testTag("profile_card_count_badge"),
                     contentAlignment = Alignment.Center
@@ -557,14 +622,32 @@ private fun ProfileCardMainContent(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Compact Aura Rank + Home Screen Widget Launcher Row
+        // Compact Aura Rank + Home Screen Widget Launcher Row tinted with Banner Gradient
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(sectionTheme.surfaceElevated)
-                .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.36f), RoundedCornerShape(20.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            bannerGradient.primaryColor.copy(alpha = if (sectionTheme.isLight) 0.14f else 0.18f),
+                            bannerGradient.secondaryColor.copy(alpha = if (sectionTheme.isLight) 0.10f else 0.12f),
+                            bannerGradient.tertiaryColor.copy(alpha = if (sectionTheme.isLight) 0.08f else 0.10f)
+                        )
+                    )
+                )
+                .border(
+                    width = 1.1.dp,
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            bannerGradient.primaryColor.copy(alpha = 0.55f),
+                            bannerGradient.secondaryColor.copy(alpha = 0.45f)
+                        )
+                    ),
+                    shape = RoundedCornerShape(20.dp)
+                )
                 .clickable(onClick = onOpenWidgetStudio)
                 .padding(horizontal = 14.dp, vertical = 10.dp)
                 .testTag("profile_card_open_widget_button"),
@@ -579,7 +662,7 @@ private fun ProfileCardMainContent(
                 Icon(
                     imageVector = Icons.Rounded.Star,
                     contentDescription = null,
-                    tint = sectionTheme.accentTint,
+                    tint = bannerAccent,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
@@ -599,13 +682,13 @@ private fun ProfileCardMainContent(
                         if (isHinglish) R.string.profile_widget_cta_hi else R.string.profile_widget_cta
                     ),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = sectionTheme.accentTint,
+                    color = bannerAccent,
                     maxLines = 1
                 )
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                     contentDescription = null,
-                    tint = sectionTheme.accentTint,
+                    tint = bannerAccent,
                     modifier = Modifier.size(14.dp)
                 )
             }
@@ -642,6 +725,7 @@ private fun FavoriteBannerPickerContent(
     options: List<FavoriteBannerOption>,
     selectedCardId: String?,
     hasActiveBanner: Boolean,
+    bannerGradient: BannerGradientPalette,
     isHinglish: Boolean,
     reducedMotion: Boolean,
     onSelectOption: (FavoriteBannerOption) -> Unit,
@@ -774,7 +858,7 @@ private fun FavoriteBannerPickerContent(
                             .background(sectionTheme.surfaceElevated)
                             .border(
                                 width = if (isSelected) 2.dp else 1.dp,
-                                color = if (isSelected) sectionTheme.accentTint else sectionTheme.subtleBorder,
+                                color = if (isSelected) bannerGradient.primaryColor else sectionTheme.subtleBorder,
                                 shape = BannerPickerThumbShape
                             )
                             .clickable { onSelectOption(option) }
